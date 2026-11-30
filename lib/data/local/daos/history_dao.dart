@@ -24,10 +24,17 @@ class HistoryDao {
         h.scanned_at,
         p.product_name,
         p.brand,
-        p.image_url
+        p.image_url,
+        p.barcode,
+        p.ingredients_text,
+        p.serving_size,
+        p.nutriscore_grade,
+        p.is_incomplete,
+        n.nutrition_data
       FROM scan_history h
       INNER JOIN cached_product p ON h.product_id = p.id
-      ORDER BY h.scanned_at DESC
+      LEFT JOIN product_nutrition n ON n.product_id = p.id
+      ORDER BY h.scanned_at DESC, h.id DESC
     ''');
 
     return result.map((map) => ScanHistoryItem.fromMap(map)).toList();
@@ -40,5 +47,10 @@ class HistoryDao {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  Future<int> deleteAllHistory() async {
+    final db = await _dbHelper.database;
+    return await db.delete('scan_history');
   }
 }

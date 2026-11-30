@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../business_logic/viewmodels/auth_viewmodel.dart';
+import '../../../business_logic/viewmodels/history_viewmodel.dart';
 import '../../../business_logic/viewmodels/profile_viewmodel.dart';
 import '../../../business_logic/viewmodels/scan_viewmodel.dart';
 import '../../../core/theme/app_theme.dart';
@@ -109,6 +110,9 @@ class _ScanPageState extends State<ScanPage>
       if (!mounted) return;
 
       if (success && vm.scannedProduct != null) {
+        try {
+          context.read<HistoryViewModel>().loadHistory();
+        } catch (_) {}
         widget.onOpenFood(vm.scannedProduct!.toFood(
           nutrition: vm.scannedNutrition,
           allergenViolations: vm.allergenViolations,

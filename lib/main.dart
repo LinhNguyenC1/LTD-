@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'business_logic/viewmodels/auth_viewmodel.dart';
+import 'business_logic/viewmodels/history_viewmodel.dart';
 import 'business_logic/viewmodels/profile_viewmodel.dart';
 import 'business_logic/viewmodels/search_viewmodel.dart';
 import 'business_logic/viewmodels/scan_viewmodel.dart';
@@ -44,6 +45,9 @@ class AnLanhApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(
           create: (_) => ScanViewModel(),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => HistoryViewModel()..loadHistory(),
         ),
       ],
       child: MaterialApp(
@@ -103,7 +107,14 @@ class _ShellState extends State<Shell> {
       body: SafeArea(child: pages[tab]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (value) => setState(() => tab = value),
+        onDestinationSelected: (value) {
+          setState(() => tab = value);
+          if (value == 2) {
+            try {
+              context.read<HistoryViewModel>().loadHistory();
+            } catch (_) {}
+          }
+        },
         backgroundColor: Colors.white,
         indicatorColor: const Color(0xFFE4F1E5),
         elevation: 8,

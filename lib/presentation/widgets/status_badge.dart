@@ -21,12 +21,16 @@ class StatusBadge extends StatelessWidget {
           Icon(getResultIcon(result),
               size: fontSize + 2, color: getResultColor(result)),
           const SizedBox(width: 5),
-          Text(
-            getResultText(result),
-            style: TextStyle(
-              color: getResultColor(result),
-              fontSize: fontSize,
-              fontWeight: FontWeight.bold,
+          Flexible(
+            child: Text(
+              getResultText(result),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: getResultColor(result),
+                fontSize: fontSize,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ],

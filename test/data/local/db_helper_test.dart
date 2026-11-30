@@ -202,5 +202,82 @@ void main() {
       final data1 = jsonDecode(nut1.first['nutrition_data'] as String);
       expect(data1['sugars'], 18.0);
     });
+
+    test('v3 to v4 upgrade migrates user_profile without SQLite UNIQUE error',
+        () async {
+      final v3Db = await openDatabase(
+        inMemoryDatabasePath,
+        version: 3,
+        singleInstance: false,
+        onCreate: (db, version) async {
+          await db.execute('''
+            CREATE TABLE users (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              username TEXT UNIQUE NOT NULL,
+              email TEXT UNIQUE NOT NULL,
+              password_hash TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE user_profile (
+              id INTEGER PRIMARY KEY,
+              name TEXT NOT NULL,
+              nutrition_targets TEXT,
+              updated_at TEXT NOT NULL
+            )
+          ''');
+        },
+      );
+
+      final now = DateTime.now().toIso8601String();
+      await v3Db.insert('user_profile', {
+        'id': 1,
+        'name': 'Linh',
+        'nutrition_targets': jsonEncode({'sugars': 10.0}),
+        'updated_at': now,
+      });
+
+      await DatabaseHelper.instance.upgradeForTest(v3Db, 3, 4);
+
+      final tables = await v3Db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='app_session'",
+      );
+      expect(tables.length, 1);
+
+      final profiles = await v3Db.query('user_profile', where: 'id = 1');
+      expect(profiles.length, 1);
+      expect(profiles.first['is_guest'], 1);
+      expect(profiles.first['user_id'], isNull);
+
+      final userId = await v3Db.insert('users', {
+        'username': 'linh_test',
+        'email': 'linh_test@example.com',
+        'password_hash': 'hash',
+        'created_at': now,
+      });
+
+      await v3Db.insert('user_profile', {
+        'user_id': userId,
+        'is_guest': 0,
+        'name': 'Linh Account',
+        'nutrition_targets': jsonEncode({'sugars': 8.0}),
+        'updated_at': now,
+      });
+
+      // Unique index on user_id must still reject duplicate user_id
+      expect(
+        () async => await v3Db.insert('user_profile', {
+          'user_id': userId,
+          'is_guest': 0,
+          'name': 'Duplicate User Profile',
+          'nutrition_targets': jsonEncode({}),
+          'updated_at': now,
+        }),
+        throwsA(isA<DatabaseException>()),
+      );
+
+      await v3Db.close();
+    });
   });
 }

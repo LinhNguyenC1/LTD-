@@ -45,6 +45,10 @@ class DatabaseHelper {
     await db.execute('PRAGMA foreign_keys = ON');
   }
 
+  @visibleForTesting
+  Future<void> upgradeForTest(Database db, int oldVersion, int newVersion) =>
+      _onUpgrade(db, oldVersion, newVersion);
+
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 4) {
       // Incremental migration to Version 4 preserving user data
@@ -57,17 +61,26 @@ class DatabaseHelper {
         )
       ''');
 
-      // Check if user_profile table needs user_id and is_guest columns
+      // SQLite does not allow ALTER TABLE ADD COLUMN ... UNIQUE directly.
       final tableInfo = await db.rawQuery('PRAGMA table_info(user_profile)');
       final hasUserId = tableInfo.any((column) => column['name'] == 'user_id');
+      final hasIsGuest = tableInfo.any((column) => column['name'] == 'is_guest');
 
       if (!hasUserId) {
-        await db.execute('ALTER TABLE user_profile ADD COLUMN user_id INTEGER UNIQUE');
-        await db.execute('ALTER TABLE user_profile ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0');
-
-        // Existing profile ID 1 is assigned as Guest Profile
-        await db.execute('UPDATE user_profile SET is_guest = 1 WHERE id = 1');
+        await db.execute('ALTER TABLE user_profile ADD COLUMN user_id INTEGER');
       }
+      if (!hasIsGuest) {
+        await db.execute(
+          'ALTER TABLE user_profile ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0',
+        );
+        // Existing profile ID 1 is assigned as Guest Profile when unlinked.
+        await db.execute(
+          'UPDATE user_profile SET is_guest = 1 WHERE id = 1 AND user_id IS NULL',
+        );
+      }
+      await db.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_user_profile_user_id ON user_profile(user_id)',
+      );
     }
   }
 
