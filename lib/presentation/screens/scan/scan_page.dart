@@ -31,8 +31,7 @@ class _ScanPageState extends State<ScanPage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   ScanMode scanMode = ScanMode.barcode;
   bool flashOn = false;
-  final TextEditingController barcodeController =
-      TextEditingController(text: '8934567890123');
+  final TextEditingController barcodeController = TextEditingController();
   String? _barcodeError;
 
   late AnimationController _animController;
@@ -45,6 +44,7 @@ class _ScanPageState extends State<ScanPage>
   String? _cameraError;
   bool _isHandlingAutoScan = false;
   bool _isCapturingOcr = false;
+  bool _isPickingGallery = false;
   StreamSubscription<String>? _barcodeSub;
 
   @override
@@ -492,12 +492,12 @@ class _ScanPageState extends State<ScanPage>
               ),
               SizedBox(height: 12),
               Text(
-                '• Tab Mã vạch: Hướng camera vào mã vạch EAN-8, UPC-A hoặc EAN-13 để tự động nhận diện và tra cứu.',
+                '• Tab Mã vạch: Hướng camera vào mã vạch EAN-8, UPC-A hoặc EAN-13 để tự động nhận diện, hoặc chọn ảnh có sẵn từ thư viện.',
                 style: TextStyle(fontSize: 13, color: inkText, height: 1.4),
               ),
               SizedBox(height: 8),
               Text(
-                '• Tab Thành phần: Chụp một ảnh gồm bảng thành phần và bảng dinh dưỡng, hoặc nhập tay để đối chiếu dị ứng và đường, muối theo hồ sơ.',
+                '• Tab Thành phần: Chụp hoặc chọn ảnh bảng thành phần và bảng dinh dưỡng, hoặc nhập tay để đối chiếu dị ứng và đường, muối theo hồ sơ.',
                 style: TextStyle(fontSize: 13, color: inkText, height: 1.4),
               ),
               SizedBox(height: 8),
@@ -521,18 +521,8 @@ class _ScanPageState extends State<ScanPage>
 
     setState(() => _isCapturingOcr = true);
     String? imagePath;
-    AiIngredientOcrResult ocrResult =
-        const AiIngredientOcrResult(isFromCloudAi: false);
     try {
       imagePath = await NativeCameraService.capturePhoto();
-      if (imagePath != null &&
-          AiService.cloudAiConsent &&
-          AiService.activeApiKey.isNotEmpty) {
-        ocrResult = await AiService.extractIngredientsFromImage(
-          File(imagePath),
-          aiConsent: AiService.cloudAiConsent,
-        );
-      }
     } catch (_) {
     } finally {
       if (mounted) {
@@ -540,6 +530,112 @@ class _ScanPageState extends State<ScanPage>
       }
     }
     if (!mounted) return;
+    await _processOcrFromImagePath(imagePath);
+  }
+
+  Future<String?> _pickImageFromGallery() async {
+    if (_isPickingGallery || _isCapturingOcr || _readScanViewModel().isLoading) {
+      return null;
+    }
+    if (!NativeCameraService.isGallerySupported) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Chọn ảnh từ thư viện hiện chỉ hỗ trợ trên điện thoại Android.',
+            ),
+          ),
+        );
+      }
+      return null;
+    }
+
+    setState(() => _isPickingGallery = true);
+    try {
+      return await NativeCameraService.pickGalleryImage();
+    } on PlatformException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message ?? 'Không thể đọc ảnh từ thư viện.'),
+          ),
+        );
+      }
+      return null;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể mở thư viện ảnh lúc này.'),
+          ),
+        );
+      }
+      return null;
+    } finally {
+      if (mounted) {
+        setState(() => _isPickingGallery = false);
+      }
+    }
+  }
+
+  Future<void> _pickGalleryAndScanBarcode() async {
+    final imagePath = await _pickImageFromGallery();
+    if (imagePath == null || !mounted) return;
+
+    setState(() => _isPickingGallery = true);
+    String? decoded;
+    try {
+      decoded = await NativeCameraService.decodeBarcodeFromImage(imagePath);
+    } catch (_) {
+      decoded = null;
+    } finally {
+      if (mounted) {
+        setState(() => _isPickingGallery = false);
+      }
+    }
+    if (!mounted) return;
+
+    if (decoded != null && BarcodeValidator.isValid(decoded)) {
+      HapticFeedback.mediumImpact();
+      setState(() {
+        barcodeController.text = decoded!;
+        _barcodeError = null;
+      });
+      await _submitBarcode(decoded);
+      return;
+    }
+
+    _showGalleryNoBarcodeSheet(imagePath);
+  }
+
+  Future<void> _pickGalleryForOcr() async {
+    final imagePath = await _pickImageFromGallery();
+    if (imagePath == null || !mounted) return;
+    await _processOcrFromImagePath(imagePath);
+  }
+
+  Future<void> _processOcrFromImagePath(String? imagePath) async {
+    if (!mounted) return;
+    AiIngredientOcrResult ocrResult =
+        const AiIngredientOcrResult(isFromCloudAi: false);
+    if (imagePath != null &&
+        AiService.cloudAiConsent &&
+        AiService.activeApiKey.isNotEmpty) {
+      setState(() => _isCapturingOcr = true);
+      try {
+        ocrResult = await AiService.extractIngredientsFromImage(
+          File(imagePath),
+          aiConsent: AiService.cloudAiConsent,
+        );
+      } catch (_) {
+      } finally {
+        if (mounted) {
+          setState(() => _isCapturingOcr = false);
+        }
+      }
+      if (!mounted) return;
+    }
+
     final ocrNutrition = _buildNutritionMap(
       sugarVal: ocrResult.sugarsPer100g,
       saltVal: ocrResult.saltPer100g,
@@ -577,6 +673,104 @@ class _ScanPageState extends State<ScanPage>
       ocrFat: ocrResult.fatPer100g,
       ocrFiber: ocrResult.fiberPer100g,
       extractedByAi: ocrResult.isFromCloudAi,
+    );
+  }
+
+  void _showGalleryNoBarcodeSheet(String imagePath) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      backgroundColor: Colors.white,
+      builder: (ctx) {
+        return Padding(
+          padding: const EdgeInsets.all(24),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: SizedBox(
+                    height: 120,
+                    child: Image.file(
+                      File(imagePath),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Không nhận diện được mã vạch trong ảnh',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: inkText,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Ảnh bạn chọn có thể là bảng thành phần hoặc mã vạch hơi mờ. Bạn muốn xử lý tiếp thế nào?',
+                  style: TextStyle(fontSize: 13, color: subText, height: 1.4),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _processOcrFromImagePath(imagePath);
+                  },
+                  icon: const Icon(Icons.document_scanner_outlined, size: 18),
+                  label: const Text('Đọc thành phần & dinh dưỡng (OCR)'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primaryGreen,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _pickGalleryAndScanBarcode();
+                  },
+                  icon: const Icon(Icons.photo_library_outlined,
+                      size: 18, color: primaryGreen),
+                  label: const Text(
+                    'Chọn ảnh khác',
+                    style: TextStyle(color: primaryGreen),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: cardBorder),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _switchMode(ScanMode.manualInput);
+                  },
+                  icon: const Icon(Icons.keyboard_outlined,
+                      size: 18, color: subText),
+                  label: const Text(
+                    'Nhập số mã vạch thủ công',
+                    style: TextStyle(color: subText),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1320,8 +1514,8 @@ class _ScanPageState extends State<ScanPage>
                             isManual
                                 ? 'Hệ thống sẽ tra cứu thông tin sản phẩm trực tiếp từ số mã vạch.'
                                 : isIngredientMode
-                                    ? 'Chụp 1 ảnh gồm bảng thành phần và dinh dưỡng để đọc và đối chiếu cùng lúc.'
-                                    : 'Ăn Lành sẽ đối chiếu mã với Open Food Facts để trả về kết quả.',
+                                    ? 'Chụp hoặc chọn 1 ảnh gồm bảng thành phần và dinh dưỡng để đọc cùng lúc.'
+                                    : 'Hướng camera vào mã vạch để tự động quét, hoặc chọn ảnh có sẵn từ thư viện.',
                             style:
                                 const TextStyle(fontSize: 12, color: subText),
                           ),
@@ -1343,60 +1537,138 @@ class _ScanPageState extends State<ScanPage>
                           const SizedBox(height: 12),
 
                           // Action Controls
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton.icon(
-                              key: const Key('scan_preview_sample_button'),
-                              onPressed: (isLookingUp || _isCapturingOcr)
-                                  ? null
-                                  : isIngredientMode
-                                      ? _captureAndOpenIngredients
-                                      : () => _submitBarcode(
-                                          barcodeController.text.trim()),
-                              icon: (_isCapturingOcr ||
-                                      (isLookingUp && !isIngredientMode))
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : Icon(
-                                      isIngredientMode
-                                          ? (_cameraInfo != null
-                                              ? Icons.camera_alt_outlined
-                                              : Icons.edit_note)
-                                          : Icons.check_circle_outline,
-                                      size: 18,
+                          if (isIngredientMode)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    key: const Key('scan_preview_sample_button'),
+                                    onPressed: (isLookingUp ||
+                                            _isCapturingOcr ||
+                                            _isPickingGallery)
+                                        ? null
+                                        : _captureAndOpenIngredients,
+                                    icon: _isCapturingOcr
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : Icon(
+                                            _cameraInfo != null
+                                                ? Icons.camera_alt_outlined
+                                                : Icons.edit_note,
+                                            size: 18,
+                                          ),
+                                    label: Text(
+                                      _isCapturingOcr
+                                          ? 'Đang phân tích ảnh...'
+                                          : _cameraInfo != null
+                                              ? 'Chụp & đọc thành phần, dinh dưỡng'
+                                              : 'Nhập thành phần & dinh dưỡng',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold),
                                     ),
-                              label: Text(
-                                isIngredientMode
-                                    ? (_isCapturingOcr
-                                        ? 'Đang phân tích ảnh...'
-                                        : _cameraInfo != null
-                                            ? 'Chụp & đọc thành phần, dinh dưỡng'
-                                            : 'Nhập thành phần & dinh dưỡng')
-                                    : isLookingUp
-                                        ? 'Đang tra cứu...'
-                                        : 'Tra cứu mã vạch',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold),
-                              ),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: primaryGreen,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 13),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: primaryGreen,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 13),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Tooltip(
+                                  message: 'Chọn ảnh từ thư viện',
+                                  child: OutlinedButton(
+                                    key: const Key(
+                                        'scan_ingredient_gallery_button'),
+                                    onPressed: (isLookingUp ||
+                                            _isCapturingOcr ||
+                                            _isPickingGallery)
+                                        ? null
+                                        : _pickGalleryForOcr,
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: primaryGreen,
+                                      side: const BorderSide(
+                                          color: primaryGreen),
+                                      minimumSize: const Size(52, 48),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 12),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                    child: _isPickingGallery
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: primaryGreen,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.photo_library_outlined,
+                                            size: 20,
+                                          ),
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                key: const Key('scan_gallery_button'),
+                                onPressed: (isLookingUp ||
+                                        _isCapturingOcr ||
+                                        _isPickingGallery)
+                                    ? null
+                                    : _pickGalleryAndScanBarcode,
+                                icon: (_isPickingGallery || isLookingUp)
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.photo_library_outlined,
+                                        size: 18,
+                                      ),
+                                label: Text(
+                                  _isPickingGallery
+                                      ? 'Đang đọc ảnh...'
+                                      : isLookingUp
+                                          ? 'Đang tra cứu...'
+                                          : 'Chọn ảnh từ thư viện',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold),
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: primaryGreen,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 13),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
                               ),
-                            ),
-                          )
+                            )
                         ],
                       ),
                     ),

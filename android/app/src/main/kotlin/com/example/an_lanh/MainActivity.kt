@@ -1,8 +1,13 @@
 package com.example.an_lanh
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -13,15 +18,20 @@ import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.max
 
 class MainActivity : FlutterActivity() {
 	private var cameraManager: CameraControllerManager? = null
 	private var pendingPermissionResult: MethodChannel.Result? = null
+	private var pendingGalleryResult: MethodChannel.Result? = null
 
 	companion object {
 		private const val CAMERA_CHANNEL = "com.anlanh.app/camera"
 		private const val CAMERA_EVENTS = "com.anlanh.app/camera_events"
 		private const val REQ_CAMERA_PERMISSION = 4001
+		private const val REQ_PICK_GALLERY = 4002
 	}
 
 	private fun isEmulator(): Boolean {
@@ -99,6 +109,44 @@ class MainActivity : FlutterActivity() {
 					"capturePhoto" -> {
 						manager.capturePhoto(result)
 					}
+					"pickGalleryImage" -> {
+						pendingGalleryResult?.success(null)
+						pendingGalleryResult = result
+						try {
+							val pickIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+								type = "image/*"
+								addCategory(Intent.CATEGORY_OPENABLE)
+							}
+							startActivityForResult(
+								Intent.createChooser(pickIntent, "Chọn ảnh từ thư viện"),
+								REQ_PICK_GALLERY
+							)
+						} catch (e: Exception) {
+							pendingGalleryResult = null
+							result.error(
+								"GALLERY_OPEN_FAILED",
+								"Không thể mở thư viện ảnh trên thiết bị này.",
+								e.message
+							)
+						}
+					}
+					"decodeBarcodeFromImage" -> {
+						val path = call.argument<String>("imagePath")
+						if (path.isNullOrBlank()) {
+							result.success(null)
+						} else {
+							Thread {
+								val decoded = try {
+									BarcodeDecoder.decodeFromImageFile(path)
+								} catch (_: Exception) {
+									null
+								}
+								runOnUiThread {
+									result.success(decoded)
+								}
+							}.start()
+						}
+					}
 					"openAppSettings" -> {
 						val intent = Intent(
 							Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -137,12 +185,109 @@ class MainActivity : FlutterActivity() {
 		}
 	}
 
+	@Suppress("DEPRECATION")
+	override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+		super.onActivityResult(requestCode, resultCode, data)
+		if (requestCode == REQ_PICK_GALLERY) {
+			val pending = pendingGalleryResult
+			pendingGalleryResult = null
+			if (pending == null) return
+
+			val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+			if (uri == null) {
+				pending.success(null)
+				return
+			}
+
+			Thread {
+				val path = copyPickedImageToCache(uri)
+				runOnUiThread {
+					if (path != null) {
+						pending.success(path)
+					} else {
+						pending.error(
+							"GALLERY_READ_FAILED",
+							"Không đọc được tệp ảnh đã chọn.",
+							null
+						)
+					}
+				}
+			}.start()
+		}
+	}
+
+	private fun copyPickedImageToCache(uri: Uri): String? {
+		return try {
+			var orientation = ExifInterface.ORIENTATION_NORMAL
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+				contentResolver.openInputStream(uri)?.use { exifStream ->
+					orientation = ExifInterface(exifStream).getAttributeInt(
+						ExifInterface.TAG_ORIENTATION,
+						ExifInterface.ORIENTATION_NORMAL
+					)
+				}
+			}
+
+			val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+			contentResolver.openInputStream(uri)?.use { stream ->
+				BitmapFactory.decodeStream(stream, null, bounds)
+			}
+
+			val outFile = File(cacheDir, "gallery_pick_${System.currentTimeMillis()}.jpg")
+			if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+				var sample = 1
+				while (max(bounds.outWidth, bounds.outHeight) / sample > 1800) {
+					sample *= 2
+				}
+				val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+				val decoded = contentResolver.openInputStream(uri)?.use { stream ->
+					BitmapFactory.decodeStream(stream, null, decodeOpts)
+				}
+				if (decoded != null) {
+					val rotated = applyExifRotation(decoded, orientation)
+					FileOutputStream(outFile).use { fos ->
+						rotated.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+					}
+					if (rotated !== decoded) decoded.recycle()
+					rotated.recycle()
+					return outFile.absolutePath
+				}
+			}
+
+			contentResolver.openInputStream(uri)?.use { input ->
+				FileOutputStream(outFile).use { output ->
+					input.copyTo(output)
+				}
+			} ?: return null
+			outFile.absolutePath
+		} catch (_: Exception) {
+			null
+		}
+	}
+
+	private fun applyExifRotation(bitmap: Bitmap, orientation: Int): Bitmap {
+		val matrix = Matrix()
+		when (orientation) {
+			ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+			ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+			ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+			else -> return bitmap
+		}
+		return try {
+			Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+		} catch (_: Exception) {
+			bitmap
+		}
+	}
+
 	override fun onPause() {
 		super.onPause()
 		cameraManager?.stopCamera()
 	}
 
 	override fun onDestroy() {
+		pendingGalleryResult?.success(null)
+		pendingGalleryResult = null
 		cameraManager?.stopCamera()
 		cameraManager = null
 		super.onDestroy()

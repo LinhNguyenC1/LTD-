@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:an_lanh/business_logic/viewmodels/scan_viewmodel.dart';
+import 'package:an_lanh/core/services/native_camera_service.dart';
 import 'package:an_lanh/data/models/cached_product.dart';
 import 'package:an_lanh/data/models/food.dart';
 import 'package:an_lanh/data/models/product_nutrition.dart';
@@ -98,7 +99,53 @@ void main() {
       expect(find.text('Thành phần'), findsOneWidget);
       expect(find.text('Nhập số'), findsOneWidget);
       expect(find.text('Đưa mã vạch vào khung'), findsOneWidget);
-      expect(find.text('Tra cứu mã vạch'), findsOneWidget);
+      expect(find.text('Chọn ảnh từ thư viện'), findsOneWidget);
+      expect(find.byKey(const Key('scan_gallery_button')), findsOneWidget);
+    });
+
+    testWidgets('gallery button decodes barcode from picked photo and opens product',
+        (tester) async {
+      NativeCameraService.debugPickGalleryImageOverride =
+          () async => '/tmp/mock_barcode.jpg';
+      NativeCameraService.debugDecodeBarcodeOverride =
+          (_) async => '8934567890456';
+      addTearDown(() {
+        NativeCameraService.debugPickGalleryImageOverride = null;
+        NativeCameraService.debugDecodeBarcodeOverride = null;
+      });
+
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.tap(find.byKey(const Key('scan_gallery_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(openedFood, isNotNull);
+      expect(openedFood!.barcode, '8934567890456');
+      expect(openedFood!.name, 'Bánh nguyên bản test');
+    });
+
+    testWidgets('gallery button offers OCR fallback sheet when image has no readable barcode',
+        (tester) async {
+      NativeCameraService.debugPickGalleryImageOverride =
+          () async => '/tmp/mock_label.jpg';
+      NativeCameraService.debugDecodeBarcodeOverride = (_) async => null;
+      addTearDown(() {
+        NativeCameraService.debugPickGalleryImageOverride = null;
+        NativeCameraService.debugDecodeBarcodeOverride = null;
+      });
+
+      await tester.pumpWidget(buildTestWidget());
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.tap(find.byKey(const Key('scan_gallery_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Không nhận diện được mã vạch trong ảnh'), findsOneWidget);
+      expect(find.text('Đọc thành phần & dinh dưỡng (OCR)'), findsOneWidget);
+      expect(openedFood, isNull);
     });
 
     testWidgets('switches to manual input mode when tapping Nhập số tab', (tester) async {

@@ -1,6 +1,9 @@
 package com.example.an_lanh
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import kotlin.math.abs
+import kotlin.math.max
 
 object BarcodeDecoder {
 	private val L_PATTERNS = arrayOf(
@@ -97,6 +100,96 @@ object BarcodeDecoder {
 		}
 
 		return null
+	}
+
+	fun decodeFromImageFile(imagePath: String): String? {
+		val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+		BitmapFactory.decodeFile(imagePath, bounds)
+		val srcW = bounds.outWidth
+		val srcH = bounds.outHeight
+		if (srcW <= 0 || srcH <= 0) return null
+
+		var sample = 1
+		while (max(srcW, srcH) / sample > 1800) {
+			sample *= 2
+		}
+		val opts = BitmapFactory.Options().apply {
+			inSampleSize = sample
+			inPreferredConfig = Bitmap.Config.ARGB_8888
+		}
+		val bmp = BitmapFactory.decodeFile(imagePath, opts) ?: return null
+		return try {
+			decodeFromBitmap(bmp)
+		} finally {
+			bmp.recycle()
+		}
+	}
+
+	fun decodeFromBitmap(bitmap: Bitmap): String? {
+		val w = bitmap.width
+		val h = bitmap.height
+		if (w < 120 || h < 120) return null
+		val pixels = IntArray(w * h)
+		bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+		val yData = ByteArray(w * h)
+		for (i in pixels.indices) {
+			val p = pixels[i]
+			val r = (p shr 16) and 0xFF
+			val g = (p shr 8) and 0xFF
+			val b = p and 0xFF
+			yData[i] = ((299 * r + 587 * g + 114 * b) / 1000).toByte()
+		}
+		return decodeFromGrayscaleDense(yData, w, h)
+	}
+
+	private fun decodeFromGrayscaleDense(
+		yData: ByteArray,
+		width: Int,
+		height: Int
+	): String? {
+		val counts = HashMap<String, Int>()
+		var firstMatch: String? = null
+
+		val rowStart = (height * 0.05).toInt()
+		val rowEnd = (height * 0.95).toInt()
+		val rowStep = ((rowEnd - rowStart) / 42).coerceAtLeast(1)
+		val rowBuf = IntArray(width)
+		var y = rowStart
+		while (y < rowEnd) {
+			val base = y * width
+			for (x in 0 until width) {
+				rowBuf[x] = yData[base + x].toInt() and 0xFF
+			}
+			val code = decodeLineBothWays(rowBuf)
+			if (code != null) {
+				if (firstMatch == null) firstMatch = code
+				val next = (counts[code] ?: 0) + 1
+				if (next >= 2) return code
+				counts[code] = next
+			}
+			y += rowStep
+		}
+
+		val colStart = (width * 0.05).toInt()
+		val colEnd = (width * 0.95).toInt()
+		val colStep = ((colEnd - colStart) / 42).coerceAtLeast(1)
+		val colBuf = IntArray(height)
+		var x = colStart
+		while (x < colEnd) {
+			for (row in 0 until height) {
+				colBuf[row] = yData[row * width + x].toInt() and 0xFF
+			}
+			val code = decodeLineBothWays(colBuf)
+			if (code != null) {
+				if (firstMatch == null) firstMatch = code
+				val next = (counts[code] ?: 0) + 1
+				if (next >= 2) return code
+				counts[code] = next
+			}
+			x += colStep
+		}
+
+		return firstMatch
 	}
 
 	private fun decodeLineBothWays(line: IntArray): String? {

@@ -26,11 +26,19 @@ class NativeCameraService {
   static const EventChannel _events =
       EventChannel('com.anlanh.app/camera_events');
 
+  @visibleForTesting
+  static Future<String?> Function()? debugPickGalleryImageOverride;
+  @visibleForTesting
+  static Future<String?> Function(String imagePath)? debugDecodeBarcodeOverride;
+
   static bool get isSupported {
     if (kIsWeb) return false;
     if (Platform.environment.containsKey('FLUTTER_TEST')) return false;
     return Platform.isAndroid;
   }
+
+  static bool get isGallerySupported =>
+      isSupported || debugPickGalleryImageOverride != null;
 
   static Stream<String> get barcodeStream {
     if (!isSupported) return const Stream.empty();
@@ -90,6 +98,23 @@ class NativeCameraService {
   static Future<String?> capturePhoto() async {
     if (!isSupported) return null;
     return await _channel.invokeMethod<String>('capturePhoto');
+  }
+
+  static Future<String?> pickGalleryImage() async {
+    final override = debugPickGalleryImageOverride;
+    if (override != null) return await override();
+    if (!isSupported) return null;
+    return await _channel.invokeMethod<String>('pickGalleryImage');
+  }
+
+  static Future<String?> decodeBarcodeFromImage(String imagePath) async {
+    final override = debugDecodeBarcodeOverride;
+    if (override != null) return await override(imagePath);
+    if (!isSupported) return null;
+    return await _channel.invokeMethod<String>(
+      'decodeBarcodeFromImage',
+      {'imagePath': imagePath},
+    );
   }
 
   static Future<void> openAppSettings() async {
