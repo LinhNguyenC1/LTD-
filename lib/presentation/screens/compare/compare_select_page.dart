@@ -63,8 +63,10 @@ class _CompareSelectPageState extends State<CompareSelectPage> {
         }
       } catch (_) {}
 
-      for (final f in mockFoods) {
-        addUnique(f);
+      if (uniqueFoods.length < 2) {
+        for (final f in mockFoods) {
+          addUnique(f);
+        }
       }
     }
 

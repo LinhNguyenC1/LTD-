@@ -13,6 +13,7 @@ void main() {
 
   testWidgets('renders home screen', (tester) async {
     await tester.pumpWidget(const AnLanhApp());
+    await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
     expect(find.textContaining('Hiểu nhãn.'), findsOneWidget);
     expect(find.text('Quét mã vạch'), findsOneWidget);

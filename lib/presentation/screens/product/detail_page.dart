@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../business_logic/viewmodels/history_viewmodel.dart';
 import '../../../data/models/food.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../widgets/status_badge.dart';
@@ -457,52 +459,87 @@ class DetailPage extends StatelessWidget {
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 10),
-          ...mockFoods.where((item) => item.id != food.id).take(3).map((item) {
-            return Card(
-              elevation: 0,
-              color: Colors.white,
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: cardBorder),
-              ),
-              child: InkWell(
-                onTap: () {
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => DetailPage(food: item),
+          Builder(
+            builder: (ctx) {
+              final historyVm = Provider.of<HistoryViewModel?>(ctx);
+              final referencedFoods = (historyVm?.allItems ?? [])
+                  .map((item) => item.toFood())
+                  .where((item) => item.id != food.id)
+                  .take(3)
+                  .toList();
+
+              if (referencedFoods.isEmpty) {
+                return Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: const BorderSide(color: cardBorder),
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(
+                      child: Text(
+                        'Chưa có sản phẩm tham khảo khác trong CSDL.',
+                        style: TextStyle(fontSize: 12, color: subText),
+                      ),
                     ),
-                  );
-                },
-                borderRadius: BorderRadius.circular(16),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      PackWidget(food: item, small: true),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  ),
+                );
+              }
+
+              return Column(
+                children: referencedFoods.map((item) {
+                  return Card(
+                    elevation: 0,
+                    color: Colors.white,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: cardBorder),
+                    ),
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DetailPage(food: item),
+                          ),
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(16),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
                           children: [
-                            Text(item.brand,
-                                style: const TextStyle(
-                                    fontSize: 11, color: subText)),
-                            Text(item.name,
-                                style: const TextStyle(
-                                    fontSize: 14, fontWeight: FontWeight.bold)),
+                            PackWidget(food: item, small: true),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(item.brand,
+                                      style: const TextStyle(
+                                          fontSize: 11, color: subText)),
+                                  Text(item.name,
+                                      style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold)),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            StatusBadge(result: item.result, fontSize: 10),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      StatusBadge(result: item.result, fontSize: 10),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
           const SizedBox(height: 14),
 
           OutlinedButton.icon(

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../business_logic/viewmodels/auth_viewmodel.dart';
+import '../../../business_logic/viewmodels/history_viewmodel.dart';
+import '../../../business_logic/viewmodels/profile_viewmodel.dart';
 import '../../../data/models/food.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../widgets/status_badge.dart';
@@ -23,9 +25,17 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final recentFood = mockFoods.first;
     final authVm = Provider.of<AuthViewModel?>(context);
-    final displayName = authVm?.currentUser?.username ?? 'Linh';
+    final profileVm = Provider.of<ProfileViewModel?>(context);
+    final historyVm = Provider.of<HistoryViewModel?>(context);
+
+    final displayName = authVm?.currentUser?.username ?? profileVm?.profile?.name ?? 'Linh';
+    final historyItems = historyVm?.allItems ?? [];
+    final Food? recentFood = historyItems.isNotEmpty
+        ? historyItems.first.toFood()
+        : null;
+    final profile = profileVm?.profile;
+    final allergens = profile?.allergens ?? [];
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -244,21 +254,33 @@ class HomePage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Wrap(
+                Wrap(
                   spacing: 6,
-                  children: [
-                    Chip(
-                      label: Text('Dị ứng sữa', style: TextStyle(fontSize: 11)),
-                      backgroundColor: Color(0xFFF2F4F2),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    Chip(
-                      label: Text('Dị ứng đậu phộng',
-                          style: TextStyle(fontSize: 11)),
-                      backgroundColor: Color(0xFFF2F4F2),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ],
+                  runSpacing: 4,
+                  children: allergens.isEmpty
+                      ? [
+                          const Chip(
+                            label: Text('Chưa chọn dị ứng',
+                                style: TextStyle(fontSize: 11)),
+                            backgroundColor: Color(0xFFF2F4F2),
+                            visualDensity: VisualDensity.compact,
+                          )
+                        ]
+                      : allergens.map((a) {
+                          final labelName = a == 'milk'
+                              ? 'Dị ứng sữa'
+                              : a == 'peanut'
+                                  ? 'Dị ứng đậu phộng'
+                                  : a == 'gluten'
+                                      ? 'Dị ứng gluten'
+                                      : 'Dị ứng $a';
+                          return Chip(
+                            label: Text(labelName,
+                                style: const TextStyle(fontSize: 11)),
+                            backgroundColor: const Color(0xFFF2F4F2),
+                            visualDensity: VisualDensity.compact,
+                          );
+                        }).toList(),
                 ),
                 const SizedBox(height: 8),
                 const Text(
@@ -342,50 +364,82 @@ class HomePage extends StatelessWidget {
         const SizedBox(height: 8),
 
         // Recent Food Tile Card
-        Card(
-          elevation: 0,
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: cardBorder),
-          ),
-          child: InkWell(
-            onTap: () => onOpenFood(recentFood),
-            borderRadius: BorderRadius.circular(20),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  PackWidget(food: recentFood, small: true),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(recentFood.brand,
-                            style:
-                                const TextStyle(fontSize: 11, color: subText)),
-                        Text(
-                          recentFood.name,
-                          style: const TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 6),
-                        StatusBadge(result: recentFood.result),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${recentFood.scanDate} · ${recentFood.summaryTags}',
-                          style: const TextStyle(fontSize: 11, color: subText),
-                        ),
-                      ],
+        if (recentFood != null)
+          Card(
+            elevation: 0,
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: cardBorder),
+            ),
+            child: InkWell(
+              onTap: () => onOpenFood(recentFood),
+              borderRadius: BorderRadius.circular(20),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    PackWidget(food: recentFood, small: true),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(recentFood.brand,
+                              style:
+                                  const TextStyle(fontSize: 11, color: subText)),
+                          Text(
+                            recentFood.name,
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 6),
+                          StatusBadge(result: recentFood.result),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${recentFood.scanDate} · ${recentFood.summaryTags}',
+                            style: const TextStyle(fontSize: 11, color: subText),
+                          ),
+                        ],
+                      ),
                     ),
+                    const Icon(Icons.chevron_right, color: subText),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+          const Card(
+            elevation: 0,
+            color: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(20)),
+              side: BorderSide(color: cardBorder),
+            ),
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  Icon(Icons.qr_code_scanner, size: 36, color: subText),
+                  SizedBox(height: 10),
+                  Text(
+                    'Chưa có sản phẩm nào được quét',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: inkText),
                   ),
-                  const Icon(Icons.chevron_right, color: subText),
+                  SizedBox(height: 4),
+                  Text(
+                    'Bấm "Quét mã vạch" bên trên để bắt đầu đánh giá thực phẩm đầu tiên của bạn!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: subText),
+                  ),
                 ],
               ),
             ),
           ),
-        ),
         const SizedBox(height: 16),
 
         // Footer Disclaimer
