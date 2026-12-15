@@ -131,6 +131,40 @@ void main() {
         ),
         isEmpty,
       );
+
+      // 'sua' must not match 'usually' and 'cua' must not match 'của'
+      expect(
+        AllergyEvaluator.evaluate(
+          userAllergens: ['milk', 'crab', 'chili'],
+          ingredientsText: 'Thành phần của cây trà và hương liệu usually natural',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('detects unaccented and corrupted Vietnamese milk and multi-word allergens', () {
+      expect(
+        AllergyEvaluator.evaluate(
+          userAllergens: ['milk'],
+          ingredientsText:
+              'Sua (97,5%) (nuoc, sua bột, chát béo sua, sua tuoi), dáu thuc vật',
+        ),
+        equals(['milk']),
+      );
+      expect(
+        AllergyEvaluator.evaluate(
+          userAllergens: ['milk'],
+          ingredientsText: 'Nước, s\u0075\u031b\u0303a tươi NFD, đường',
+        ),
+        equals(['milk']),
+      );
+      expect(
+        AllergyEvaluator.evaluate(
+          userAllergens: ['peanut', 'soy', 'gluten'],
+          ingredientsText: 'Bot mi, dau phong rang, lecithin dau nanh',
+        ),
+        containsAll(['peanut', 'soy', 'gluten']),
+      );
     });
   });
 

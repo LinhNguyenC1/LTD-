@@ -2,10 +2,24 @@ class AllergyEvaluator {
   static final Map<String, List<String>> allergenKeywords = {
     'milk': [
       'sữa',
+      'sua',
+      'sữa tươi',
+      'sua tuoi',
+      'sữa đặc',
+      'sua dac',
+      'sữa chua',
+      'sua chua',
       'bột sữa',
+      'sua bot',
       'kem sữa',
       'phô mai',
       'váng sữa',
+      'bơ sữa',
+      'bo sua',
+      'đạm sữa',
+      'dam sua',
+      'chất béo sữa',
+      'chat beo sua',
       'milk',
       'whey',
       'casein',
@@ -57,6 +71,12 @@ class AllergyEvaluator {
     ],
     'egg': [
       'trứng',
+      'trứng gà',
+      'trung ga',
+      'trứng vịt',
+      'trung vit',
+      'trứng muối',
+      'trung muoi',
       'lòng trắng',
       'lòng đỏ',
       'albumin',
@@ -239,7 +259,12 @@ class AllergyEvaluator {
     ],
   };
 
+  static const Set<String> _diacriticInsensitiveWordKeywords = {
+    'sua',
+  };
+
   static const Set<String> _wordBoundaryKeywords = {
+    'sua',
     'cá',
     'mè',
     'ớt',
@@ -280,7 +305,7 @@ class AllergyEvaluator {
   };
 
   static String _stripDiacritics(String input) {
-    var str = input.toLowerCase();
+    var str = input.toLowerCase().replaceAll(RegExp(r'[\u0300-\u036f]'), '');
     const withDiacritics =
         'àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ';
     const withoutDiacritics =
@@ -372,9 +397,15 @@ class AllergyEvaluator {
       bool found = false;
       for (final kw in keywords) {
         final inText = _wordBoundaryKeywords.contains(kw)
-            ? _matchesWord(text, kw)
+            ? (_matchesWord(text, kw) ||
+                (_diacriticInsensitiveWordKeywords.contains(kw) &&
+                    _matchesWord(strippedText, kw)))
             : text.contains(kw);
-        if (inText || _matchesTag(tags, kw)) {
+        final strippedKw = _stripDiacritics(kw);
+        final inStrippedPhrase = !inText &&
+            strippedKw.contains(' ') &&
+            _matchesWord(strippedText, strippedKw);
+        if (inText || inStrippedPhrase || _matchesTag(tags, kw)) {
           found = true;
           break;
         }

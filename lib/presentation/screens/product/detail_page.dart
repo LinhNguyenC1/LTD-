@@ -30,9 +30,6 @@ class DetailPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool isUnknown = food.result == Result.unknown;
-    final bool isBad = food.result == Result.bad;
-
     ProfileViewModel? profileVm;
     try {
       profileVm = Provider.of<ProfileViewModel?>(context);
@@ -57,6 +54,40 @@ class DetailPage extends StatelessWidget {
             ingredientsText: food.ingredients,
           )
         : const <String>[];
+    final Result effectiveResult =
+        matchedAllergens.isNotEmpty ? Result.bad : food.result;
+    final bool isUnknown = effectiveResult == Result.unknown;
+    final bool isBad = effectiveResult == Result.bad;
+    final String effectiveReason = matchedAllergens.isNotEmpty
+        ? 'Chứa thành phần dị ứng: ${matchedAllergens.join(', ')}'
+        : food.reason;
+    final String effectiveAllergenWarning = matchedAllergens.isNotEmpty
+        ? 'Phát hiện chất gây dị ứng: ${matchedAllergens.join(', ')}'
+        : food.allergenWarning;
+    final Food effectiveFood = (effectiveResult == food.result &&
+            effectiveReason == food.reason &&
+            effectiveAllergenWarning == food.allergenWarning)
+        ? food
+        : Food(
+            id: food.id,
+            brand: food.brand,
+            name: food.name,
+            weight: food.weight,
+            barcode: food.barcode,
+            tone: effectiveResult == Result.bad ? 'gold' : food.tone,
+            result: effectiveResult,
+            sugar: food.sugar,
+            salt: food.salt,
+            nova: food.nova,
+            nutriScore: food.nutriScore,
+            ecoScore: food.ecoScore,
+            reason: effectiveReason,
+            ingredients: food.ingredients,
+            allergenWarning: effectiveAllergenWarning,
+            scanDate: food.scanDate,
+            summaryTags: food.summaryTags,
+            imageUrl: food.imageUrl,
+          );
 
     final sugarVal = ProfileLabels.parseMetricNumber(food.sugar);
     final saltVal = ProfileLabels.parseMetricNumber(food.salt);
@@ -160,7 +191,7 @@ class DetailPage extends StatelessWidget {
           : 'Không phù hợp với hồ sơ của bạn';
     } else if (isUnknown) {
       headlineText = 'Chưa thể kết luận phù hợp';
-    } else if (food.result == Result.warn) {
+    } else if (effectiveResult == Result.warn) {
       headlineText = 'Cần cân nhắc theo mục tiêu của bạn';
     } else {
       headlineText = 'Phù hợp với hồ sơ của bạn';
@@ -171,10 +202,10 @@ class DetailPage extends StatelessWidget {
         .where((item) => item.id != food.id)
         .toList();
 
-    final betterCandidates = food.result == Result.good
+    final betterCandidates = effectiveResult == Result.good
         ? <Food>[]
         : (historyFoods
-            .where((item) => _rankResult(item.result) > _rankResult(food.result))
+            .where((item) => _rankResult(item.result) > _rankResult(effectiveResult))
             .toList()
           ..sort((a, b) =>
               _rankResult(b.result).compareTo(_rankResult(a.result))));
@@ -203,7 +234,7 @@ class DetailPage extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: getResultBg(food.result),
+              color: getResultBg(effectiveResult),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
@@ -245,13 +276,13 @@ class DetailPage extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: getResultBg(food.result),
+              color: getResultBg(effectiveResult),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                StatusBadge(result: food.result, fontSize: 13),
+                StatusBadge(result: effectiveResult, fontSize: 13),
                 const SizedBox(height: 12),
                 Text(
                   headlineText,
@@ -260,7 +291,7 @@ class DetailPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  food.reason,
+                  effectiveReason,
                   style: const TextStyle(
                       fontSize: 13, color: inkText, height: 1.4),
                 ),
@@ -270,7 +301,7 @@ class DetailPage extends StatelessWidget {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => ExplanationPage(food: food),
+                        builder: (_) => ExplanationPage(food: effectiveFood),
                       ),
                     );
                   },
@@ -448,7 +479,7 @@ class DetailPage extends StatelessWidget {
                 Text(food.ingredients,
                     style: const TextStyle(fontSize: 13, height: 1.4)),
                 const SizedBox(height: 12),
-                if (food.allergenWarning != 'Chưa có dữ liệu')
+                if (effectiveAllergenWarning != 'Chưa có dữ liệu')
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -486,7 +517,7 @@ class DetailPage extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                food.allergenWarning,
+                                effectiveAllergenWarning,
                                 style: const TextStyle(
                                     fontSize: 11, color: inkText),
                               ),
