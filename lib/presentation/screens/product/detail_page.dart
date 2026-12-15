@@ -215,10 +215,14 @@ class DetailPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('${food.brand} · ${food.weight}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: subText, fontSize: 12)),
                       const SizedBox(height: 6),
                       Text(
                         food.name,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w900,
@@ -226,6 +230,8 @@ class DetailPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Text('Mã vạch ${food.barcode}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(color: subText, fontSize: 11)),
                     ],
                   ),
@@ -547,12 +553,16 @@ class DetailPage extends StatelessWidget {
                       children: [
                         Icon(Icons.auto_awesome, color: primaryGreen, size: 20),
                         SizedBox(width: 8),
-                        Text(
-                          'Gợi ý sản phẩm phù hợp hơn',
-                          style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: primaryGreen),
+                        Expanded(
+                          child: Text(
+                            'Gợi ý sản phẩm phù hợp hơn',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: primaryGreen),
+                          ),
                         ),
                       ],
                     ),
@@ -589,10 +599,14 @@ class DetailPage extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(betterAlternative.brand,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                           fontSize: 11, color: subText)),
                                   Text(
                                     betterAlternative.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.bold),
@@ -687,9 +701,13 @@ class DetailPage extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(item.brand,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                           fontSize: 11, color: subText)),
                                   Text(item.name,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.bold)),
@@ -759,14 +777,24 @@ class DetailPage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(title,
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.bold)),
-                if (trailing != null)
-                  Text(trailing,
-                      style: const TextStyle(fontSize: 11, color: subText)),
+                Expanded(
+                  child: Text(title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(trailing,
+                        textAlign: TextAlign.right,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, color: subText)),
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 10),
@@ -784,11 +812,19 @@ class DetailPage extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 13, color: subText)),
+          Flexible(
+            flex: 2,
+            child: Text(label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, color: subText)),
+          ),
           const SizedBox(width: 12),
           Flexible(
+            flex: 3,
             child: Text(displayValue,
                 textAlign: TextAlign.right,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style:
                     const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),

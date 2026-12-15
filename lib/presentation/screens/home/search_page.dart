@@ -465,6 +465,8 @@ class _SearchPageState extends State<SearchPage> {
                                             product.brand!.isNotEmpty)
                                           Text(
                                             product.brand!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               fontSize: 12,
                                               color: subText,
@@ -482,7 +484,11 @@ class _SearchPageState extends State<SearchPage> {
                                           ),
                                         ),
                                         const SizedBox(height: 6),
-                                        Row(
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
                                           children: [
                                             if (product.barcode != null &&
                                                 product.barcode!.isNotEmpty)
@@ -500,6 +506,9 @@ class _SearchPageState extends State<SearchPage> {
                                                 ),
                                                 child: Text(
                                                   product.barcode!,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                   style: const TextStyle(
                                                     fontSize: 11,
                                                     color: inkText,
@@ -507,7 +516,6 @@ class _SearchPageState extends State<SearchPage> {
                                                   ),
                                                 ),
                                               ),
-                                            const SizedBox(width: 8),
                                             if (product.nutriscoreGrade != null)
                                               Container(
                                                 padding:
@@ -522,6 +530,9 @@ class _SearchPageState extends State<SearchPage> {
                                                 ),
                                                 child: Text(
                                                   'Nutri-Score ${product.nutriscoreGrade!.toUpperCase()}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                   style: const TextStyle(
                                                     fontSize: 11,
                                                     fontWeight: FontWeight.bold,

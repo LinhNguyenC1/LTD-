@@ -1228,6 +1228,8 @@ class _ProfilePageState extends State<ProfilePage> {
 								children: [
 									Text(
 										'Gợi ý tiêu chí từ ghi chú',
+										maxLines: 2,
+										overflow: TextOverflow.ellipsis,
 										style: TextStyle(
 											color: _inkText,
 											fontSize: 16,
@@ -1237,6 +1239,8 @@ class _ProfilePageState extends State<ProfilePage> {
 									SizedBox(height: 3),
 									Text(
 										'Nhập mô tả thói quen ăn uống để tự động gợi ý tiêu chí dinh dưỡng',
+										maxLines: 3,
+										overflow: TextOverflow.ellipsis,
 										style: TextStyle(
 											color: _subText,
 											fontSize: 13,
@@ -1270,6 +1274,7 @@ class _ProfilePageState extends State<ProfilePage> {
 			),
 			child: isAuth
 				? Row(
+					crossAxisAlignment: CrossAxisAlignment.center,
 					children: [
 						const CircleAvatar(
 							radius: 22,
@@ -1281,17 +1286,21 @@ class _ProfilePageState extends State<ProfilePage> {
 							child: Column(
 								crossAxisAlignment: CrossAxisAlignment.start,
 								children: [
-									Row(
+									Wrap(
+										spacing: 8,
+										runSpacing: 4,
+										crossAxisAlignment: WrapCrossAlignment.center,
 										children: [
 											Text(
 												user?.username ?? '',
+												maxLines: 2,
+												overflow: TextOverflow.ellipsis,
 												style: const TextStyle(
 													fontSize: 16,
 													fontWeight: FontWeight.bold,
 													color: _inkText,
 												),
 											),
-											const SizedBox(width: 8),
 											Container(
 												padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
 												decoration: BoxDecoration(
@@ -1312,6 +1321,8 @@ class _ProfilePageState extends State<ProfilePage> {
 									const SizedBox(height: 2),
 									Text(
 										user?.email ?? '',
+										maxLines: 1,
+										overflow: TextOverflow.ellipsis,
 										style: const TextStyle(
 											fontSize: 13,
 											color: _subText,
@@ -1320,6 +1331,7 @@ class _ProfilePageState extends State<ProfilePage> {
 								],
 							),
 						),
+						const SizedBox(width: 10),
 						OutlinedButton(
 							key: const Key('profile_logout_button'),
 							style: OutlinedButton.styleFrom(
@@ -1345,6 +1357,7 @@ class _ProfilePageState extends State<ProfilePage> {
 					],
 				)
 				: Row(
+					crossAxisAlignment: CrossAxisAlignment.center,
 					children: [
 						const CircleAvatar(
 							radius: 22,
@@ -1358,6 +1371,8 @@ class _ProfilePageState extends State<ProfilePage> {
 								children: [
 									Text(
 										'Chưa đăng nhập (Hồ sơ cục bộ)',
+										maxLines: 2,
+										overflow: TextOverflow.ellipsis,
 										style: TextStyle(
 											fontSize: 15,
 											fontWeight: FontWeight.bold,
@@ -1367,6 +1382,8 @@ class _ProfilePageState extends State<ProfilePage> {
 									SizedBox(height: 2),
 									Text(
 										'Lưu trữ trên máy này · Đăng nhập để quản lý hồ sơ tài khoản',
+										maxLines: 3,
+										overflow: TextOverflow.ellipsis,
 										style: TextStyle(
 											fontSize: 12,
 											color: _subText,
@@ -1375,23 +1392,32 @@ class _ProfilePageState extends State<ProfilePage> {
 								],
 							),
 						),
-						ElevatedButton(
-							key: const Key('profile_login_button'),
-							style: ElevatedButton.styleFrom(
-								backgroundColor: _primaryGreen,
-								foregroundColor: Colors.white,
-								shape: RoundedRectangleBorder(
-									borderRadius: BorderRadius.circular(8),
+						const SizedBox(width: 10),
+						ConstrainedBox(
+							constraints: const BoxConstraints(maxWidth: 152),
+							child: ElevatedButton(
+								key: const Key('profile_login_button'),
+								style: ElevatedButton.styleFrom(
+									backgroundColor: _primaryGreen,
+									foregroundColor: Colors.white,
+									shape: RoundedRectangleBorder(
+										borderRadius: BorderRadius.circular(8),
+									),
+									padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
 								),
-								padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+								onPressed: () {
+									Navigator.push(
+										context,
+										MaterialPageRoute(builder: (_) => const LoginPage()),
+									);
+								},
+								child: const Text(
+									'Đăng nhập / Đăng ký',
+									textAlign: TextAlign.center,
+									maxLines: 2,
+									overflow: TextOverflow.ellipsis,
+								),
 							),
-							onPressed: () {
-								Navigator.push(
-									context,
-									MaterialPageRoute(builder: (_) => const LoginPage()),
-								);
-							},
-							child: const Text('Đăng nhập / Đăng ký'),
 						),
 					],
 				),

@@ -297,9 +297,13 @@ class ExplanationPage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Vì sao có kết quả này?',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     fontWeight: FontWeight.bold, fontSize: 18, color: inkText)),
             Text('${food.name} · ${food.brand}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 12, color: subText)),
           ],
         ),
@@ -339,12 +343,16 @@ class ExplanationPage extends StatelessWidget {
                     children: [
                       Icon(Icons.auto_awesome, color: primaryGreen, size: 20),
                       SizedBox(width: 8),
-                      Text(
-                        'Hỏi AI Chat thêm về sản phẩm',
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: primaryGreen),
+                      Expanded(
+                        child: Text(
+                          'Hỏi AI Chat thêm về sản phẩm',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: primaryGreen),
+                        ),
                       ),
                     ],
                   ),

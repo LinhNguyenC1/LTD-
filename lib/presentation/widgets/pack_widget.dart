@@ -164,6 +164,9 @@ class PackWidget extends StatelessWidget {
               ),
               Text(
                 food.weight,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: Colors.white.withAlpha(230),
                   fontSize: small ? 7 : 9,

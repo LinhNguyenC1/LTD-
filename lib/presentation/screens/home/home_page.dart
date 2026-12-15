@@ -45,25 +45,31 @@ class HomePage extends StatelessWidget {
       children: [
         // Top Brand Header
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Ăn Lành',
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w900,
-                    color: inkText,
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Ăn Lành',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w900,
+                      color: inkText,
+                    ),
                   ),
-                ),
-                Text(
-                  'Hiểu nhãn. Chọn theo mình.',
-                  style: TextStyle(fontSize: 13, color: subText),
-                ),
-              ],
+                  Text(
+                    'Hiểu nhãn. Chọn theo mình.',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: subText),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
             IconButton(
               key: const Key('home_search_icon'),
               onPressed: () {
@@ -79,6 +85,8 @@ class HomePage extends StatelessWidget {
         const SizedBox(height: 16),
         Text(
           'Chào $displayName, cùng đọc nhãn nhé! 👋',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 15, color: subText),
         ),
         const SizedBox(height: 14),
@@ -229,12 +237,16 @@ class HomePage extends StatelessWidget {
                   children: [
                     const Icon(Icons.person_outline, color: primaryGreen),
                     const SizedBox(width: 8),
-                    const Text(
-                      'Hồ sơ đang áp dụng',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    const Expanded(
+                      child: Text(
+                        'Hồ sơ đang áp dụng',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     TextButton(
                       onPressed: onEditProfile,
                       child: const Text('Chỉnh sửa',
@@ -259,8 +271,12 @@ class HomePage extends StatelessWidget {
                         ]
                       : allergens.map((a) {
                           return Chip(
-                            label: Text(ProfileLabels.allergenLabel(a),
-                                style: const TextStyle(fontSize: 11)),
+                            label: Text(
+                              ProfileLabels.allergenLabel(a),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11),
+                            ),
                             backgroundColor: const Color(0xFFF2F4F2),
                             visualDensity: VisualDensity.compact,
                           );
@@ -278,9 +294,13 @@ class HomePage extends StatelessWidget {
                   children: [
                     Icon(Icons.phone_android, size: 14, color: subText),
                     SizedBox(width: 4),
-                    Text(
-                      'Đã lưu trên thiết bị này',
-                      style: TextStyle(fontSize: 11, color: subText),
+                    Expanded(
+                      child: Text(
+                        'Đã lưu trên thiết bị này',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: subText),
+                      ),
                     ),
                   ],
                 ),
@@ -334,12 +354,16 @@ class HomePage extends StatelessWidget {
 
         // Recent Evaluations Header
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
-              'Đánh giá gần đây',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            const Expanded(
+              child: Text(
+                'Đánh giá gần đây',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
             ),
+            const SizedBox(width: 8),
             TextButton(
               onPressed: onViewAllHistory,
               child:
@@ -372,10 +396,14 @@ class HomePage extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(recentFood.brand,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style:
                                   const TextStyle(fontSize: 11, color: subText)),
                           Text(
                             recentFood.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 fontSize: 14, fontWeight: FontWeight.bold),
                           ),
@@ -384,11 +412,14 @@ class HomePage extends StatelessWidget {
                           const SizedBox(height: 6),
                           Text(
                             '${recentFood.scanDate} · ${recentFood.summaryTags}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 11, color: subText),
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: 4),
                     const Icon(Icons.chevron_right, color: subText),
                   ],
                 ),

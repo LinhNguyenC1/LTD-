@@ -141,6 +141,8 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 					children: [
 						const Text(
 							'Gợi ý tiêu chí từ ghi chú',
+							maxLines: 1,
+							overflow: TextOverflow.ellipsis,
 							style: TextStyle(
 								fontWeight: FontWeight.bold,
 								fontSize: 17,
@@ -149,6 +151,8 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 						),
 						Text(
 							'Hồ sơ của ${widget.profileName} · Chờ xác nhận áp dụng',
+							maxLines: 1,
+							overflow: TextOverflow.ellipsis,
 							style: const TextStyle(fontSize: 12, color: subText),
 						),
 					],
