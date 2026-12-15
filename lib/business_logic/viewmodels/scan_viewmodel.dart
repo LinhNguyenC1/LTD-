@@ -321,6 +321,11 @@ class ScanViewModel extends ChangeNotifier {
       _errorMessage = 'Hết thời gian chờ kết nối (Timeout).';
       notifyListeners();
       return false;
+    } on FormatException catch (e) {
+      _status = ScanStatus.formatError;
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
     } catch (e) {
       final errStr = e.toString().toLowerCase();
       if (errStr.contains('socket') ||

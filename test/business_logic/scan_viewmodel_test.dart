@@ -146,6 +146,29 @@ void main() {
       expect(vm.errorMessage, contains('Timeout'));
     });
 
+    test('lookupBarcode classifies non-JSON API response as formatError instead of notFound', () async {
+      final htmlClient = MockClient(
+        (_) async => http.Response('<html>Bad Gateway</html>', 200),
+      );
+      final repoWithHtmlApi = ProductRepository(
+        productDao: ProductDao(),
+        nutritionDao: NutritionDao(),
+        offClient: OpenFoodFactsApi(client: htmlClient),
+      );
+      final formatVm = ScanViewModel(
+        productRepository: repoWithHtmlApi,
+        profileRepository: profileRepo,
+        historyDao: fakeHistory,
+        notificationService: fakeNotif,
+      );
+
+      final success = await formatVm.lookupBarcode('8930000000999');
+      expect(success, isFalse);
+      expect(formatVm.status, ScanStatus.formatError);
+      expect(formatVm.isFormatError, isTrue);
+      expect(formatVm.isNotFound, isFalse);
+    });
+
     test('lookupBarcode handles successful safe scan: evaluates rules, logs history, fires notifications', () async {
       // Setup product
       const barcode = '8934567890456';

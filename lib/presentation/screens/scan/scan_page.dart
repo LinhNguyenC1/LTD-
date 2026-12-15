@@ -45,6 +45,7 @@ class _ScanPageState extends State<ScanPage>
   bool _isHandlingAutoScan = false;
   bool _isCapturingOcr = false;
   bool _isPickingGallery = false;
+  int _cameraGeneration = 0;
   StreamSubscription<String>? _barcodeSub;
 
   @override
@@ -85,6 +86,7 @@ class _ScanPageState extends State<ScanPage>
 
   Future<void> _initCamera() async {
     if (!NativeCameraService.isSupported || _isStartingCamera) return;
+    final gen = ++_cameraGeneration;
     setState(() {
       _isStartingCamera = true;
       _cameraError = null;
@@ -94,7 +96,9 @@ class _ScanPageState extends State<ScanPage>
 
     try {
       final info = await NativeCameraService.startCamera();
-      if (!mounted) {
+      if (!mounted ||
+          gen != _cameraGeneration ||
+          scanMode == ScanMode.manualInput) {
         await NativeCameraService.stopCamera();
         return;
       }
@@ -103,7 +107,7 @@ class _ScanPageState extends State<ScanPage>
       await NativeCameraService.setBarcodeScanningEnabled(
         scanMode == ScanMode.barcode,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _cameraGeneration) return;
       setState(() {
         _cameraInfo = info;
         _isStartingCamera = false;
@@ -112,7 +116,7 @@ class _ScanPageState extends State<ScanPage>
         flashOn = false;
       });
     } on PlatformException catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _cameraGeneration) return;
       setState(() {
         _cameraInfo = null;
         _isStartingCamera = false;
@@ -121,7 +125,7 @@ class _ScanPageState extends State<ScanPage>
             e.message ?? 'Không thể mở camera trên thiết bị này.';
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _cameraGeneration) return;
       setState(() {
         _cameraInfo = null;
         _isStartingCamera = false;
@@ -131,20 +135,31 @@ class _ScanPageState extends State<ScanPage>
   }
 
   Future<void> _stopCamera() async {
+    ++_cameraGeneration;
     await _barcodeSub?.cancel();
     _barcodeSub = null;
-    await NativeCameraService.stopCamera();
+    if (_cameraInfo == null && !_isStartingCamera) {
+      return;
+    }
     if (mounted) {
       setState(() {
         _cameraInfo = null;
+        _isStartingCamera = false;
         flashOn = false;
       });
     }
+    await NativeCameraService.stopCamera();
   }
 
   Future<void> _onBarcodeDetected(String code) async {
     if (!mounted) return;
-    if (scanMode != ScanMode.barcode || _isHandlingAutoScan) return;
+    if (scanMode != ScanMode.barcode ||
+        _isHandlingAutoScan ||
+        _isPickingGallery ||
+        _isCapturingOcr ||
+        _readScanViewModel().isLoading) {
+      return;
+    }
     if (ModalRoute.of(context)?.isCurrent != true) return;
     if (!BarcodeValidator.isValid(code)) return;
 

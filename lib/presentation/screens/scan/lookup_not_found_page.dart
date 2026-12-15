@@ -48,13 +48,17 @@ class LookupNotFoundPage extends StatelessWidget {
             children: [
               const Icon(Icons.qr_code, size: 16, color: subText),
               const SizedBox(width: 6),
-              Text(
-                barcode,
-                key: const Key('not_found_barcode_text'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  color: subText,
+              Flexible(
+                child: Text(
+                  barcode,
+                  key: const Key('not_found_barcode_text'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: subText,
+                  ),
                 ),
               ),
             ],

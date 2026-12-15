@@ -55,11 +55,11 @@ object BarcodeDecoder {
 		val counts = HashMap<String, Int>()
 
 		// Scan vertical columns across center band (natural alignment when sensorOrientation == 90/270)
-		val colStart = (width * 0.25).toInt()
-		val colEnd = (width * 0.75).toInt()
-		val colStep = ((colEnd - colStart) / 14).coerceAtLeast(1)
-		val rowMin = (height * 0.1).toInt()
-		val rowMax = (height * 0.9).toInt()
+		val colStart = (width * 0.22).toInt()
+		val colEnd = (width * 0.78).toInt()
+		val colStep = ((colEnd - colStart) / 22).coerceAtLeast(1)
+		val rowMin = (height * 0.08).toInt()
+		val rowMax = (height * 0.92).toInt()
 		val colBuf = IntArray(rowMax - rowMin)
 		var x = colStart
 		while (x < colEnd) {
@@ -77,11 +77,11 @@ object BarcodeDecoder {
 		}
 
 		// Also scan horizontal rows across center band (handles rotated phone / landscape barcodes)
-		val rowStart = (height * 0.25).toInt()
-		val rowEnd = (height * 0.75).toInt()
-		val rowStep = ((rowEnd - rowStart) / 14).coerceAtLeast(1)
-		val colMin = (width * 0.1).toInt()
-		val colMax = (width * 0.9).toInt()
+		val rowStart = (height * 0.22).toInt()
+		val rowEnd = (height * 0.78).toInt()
+		val rowStep = ((rowEnd - rowStart) / 22).coerceAtLeast(1)
+		val colMin = (width * 0.08).toInt()
+		val colMax = (width * 0.92).toInt()
 		val rowBuf = IntArray(colMax - colMin)
 		var y = rowStart
 		while (y < rowEnd) {
@@ -110,7 +110,7 @@ object BarcodeDecoder {
 		if (srcW <= 0 || srcH <= 0) return null
 
 		var sample = 1
-		while (max(srcW, srcH) / sample > 1800) {
+		while (max(srcW, srcH) / sample > 2200) {
 			sample *= 2
 		}
 		val opts = BitmapFactory.Options().apply {
@@ -189,7 +189,31 @@ object BarcodeDecoder {
 			x += colStep
 		}
 
-		return firstMatch
+		if (firstMatch != null) return firstMatch
+
+		// Tilted fallback (+/- 18 deg diagonals across horizontal & vertical center bands)
+		val slopes = floatArrayOf(-0.32f, 0.32f)
+		for (slope in slopes) {
+			for (frac in intArrayOf(30, 40, 50, 60, 70)) {
+				val yCenter = (height * frac) / 100
+				val diagH = IntArray(width)
+				for (cx in 0 until width) {
+					val cy = (yCenter + ((cx - width / 2) * slope).toInt()).coerceIn(0, height - 1)
+					diagH[cx] = yData[cy * width + cx].toInt() and 0xFF
+				}
+				decodeLineBothWays(diagH)?.let { return it }
+
+				val xCenter = (width * frac) / 100
+				val diagV = IntArray(height)
+				for (ry in 0 until height) {
+					val rx = (xCenter + ((ry - height / 2) * slope).toInt()).coerceIn(0, width - 1)
+					diagV[ry] = yData[ry * width + rx].toInt() and 0xFF
+				}
+				decodeLineBothWays(diagV)?.let { return it }
+			}
+		}
+
+		return null
 	}
 
 	private fun decodeLineBothWays(line: IntArray): String? {
@@ -200,19 +224,15 @@ object BarcodeDecoder {
 		val n = line.size
 		if (n < 95) return null
 
-		// Local adaptive thresholding using sliding window min/max
+		// O(n) sliding window min/max scaled to scanline width so close-up wide bars stay intact
 		val binary = BooleanArray(n)
-		val halfWin = 24
+		val halfWin = (n / 12).coerceAtLeast(32)
+		val minWin = IntArray(n)
+		val maxWin = IntArray(n)
+		computeSlidingMinMax(line, halfWin, minWin, maxWin)
 		for (i in 0 until n) {
-			val start = (i - halfWin).coerceAtLeast(0)
-			val end = (i + halfWin).coerceAtMost(n - 1)
-			var minV = 255
-			var maxV = 0
-			for (k in start..end) {
-				val v = line[k]
-				if (v < minV) minV = v
-				if (v > maxV) maxV = v
-			}
+			val minV = minWin[i]
+			val maxV = maxWin[i]
 			val contrast = maxV - minV
 			if (contrast < 22) {
 				binary[i] = false
@@ -251,7 +271,7 @@ object BarcodeDecoder {
 			val b2 = runs[startIdx + 2]
 			val unit = (b0 + w1 + b2) / 3.0f
 			if (unit < 1.0f) continue
-			if (quietBefore < unit * 4.0f) continue
+			if (quietBefore < unit * 2.5f) continue
 			if (!approxEqual(b0, unit, 0.55f) ||
 				!approxEqual(w1, unit, 0.55f) ||
 				!approxEqual(b2, unit, 0.55f)
@@ -336,7 +356,7 @@ object BarcodeDecoder {
 		) {
 			return null
 		}
-		if (pos + 3 < runs.size && runs[pos + 3] < endUnit * 4.0f) return null
+		if (pos + 3 < runs.size && runs[pos + 3] < endUnit * 2.5f) return null
 
 		val allDigits = IntArray(13)
 		allDigits[0] = firstDigit
@@ -399,10 +419,53 @@ object BarcodeDecoder {
 		) {
 			return null
 		}
-		if (pos + 3 < runs.size && runs[pos + 3] < endUnit * 4.0f) return null
+		if (pos + 3 < runs.size && runs[pos + 3] < endUnit * 2.5f) return null
 
 		if (!verifyChecksum(digits)) return null
 		return digits.joinToString("")
+	}
+
+	private fun computeSlidingMinMax(
+		line: IntArray,
+		halfWin: Int,
+		minOut: IntArray,
+		maxOut: IntArray
+	) {
+		val n = line.size
+		val minQ = IntArray(n)
+		val maxQ = IntArray(n)
+		var minHead = 0
+		var minTail = 0
+		var maxHead = 0
+		var maxTail = 0
+
+		for (j in 0 until n + halfWin) {
+			if (j < n) {
+				val valJ = line[j]
+				while (minTail > minHead && line[minQ[minTail - 1]] >= valJ) {
+					minTail--
+				}
+				minQ[minTail++] = j
+
+				while (maxTail > maxHead && line[maxQ[maxTail - 1]] <= valJ) {
+					maxTail--
+				}
+				maxQ[maxTail++] = j
+			}
+
+			val center = j - halfWin
+			if (center >= 0) {
+				val leftBound = center - halfWin
+				while (minHead < minTail && minQ[minHead] < leftBound) {
+					minHead++
+				}
+				while (maxHead < maxTail && maxQ[maxHead] < leftBound) {
+					maxHead++
+				}
+				minOut[center] = line[minQ[minHead]]
+				maxOut[center] = line[maxQ[maxHead]]
+			}
+		}
 	}
 
 	private fun matchLeftDigit(

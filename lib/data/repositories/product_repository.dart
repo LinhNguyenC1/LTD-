@@ -63,6 +63,17 @@ class ProductRepository {
         }
         throw SocketException(msg);
       }
+      if (response.isFormatError) {
+        final msg = response.errorMessage ?? '';
+        if (!msg.contains('(400)')) {
+          throw FormatException(
+            msg.isNotEmpty
+                ? msg
+                : 'Dữ liệu phản hồi từ máy chủ không hợp lệ.',
+          );
+        }
+        return null;
+      }
       if (!response.isSuccess || response.product == null) {
         return null;
       }
@@ -94,6 +105,8 @@ class ProductRepository {
     } on SocketException {
       rethrow;
     } on TimeoutException {
+      rethrow;
+    } on FormatException {
       rethrow;
     } catch (_) {
       return null;
