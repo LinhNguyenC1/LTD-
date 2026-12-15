@@ -1,27 +1,272 @@
 import 'package:flutter/material.dart';
-import '../../../data/models/food.dart';
+import 'package:provider/provider.dart';
+import '../../../business_logic/rules/allergy_evaluator.dart';
+import '../../../business_logic/viewmodels/profile_viewmodel.dart';
+import '../../../core/services/ai_service.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/profile_labels.dart';
+import '../../../data/models/food.dart';
+import '../../../data/models/user_profile.dart';
 import '../../widgets/status_badge.dart';
 
 class ExplanationPage extends StatelessWidget {
   const ExplanationPage({super.key, required this.food});
   final Food food;
 
-  void _openAiChatModal(BuildContext context, String initialQuestion) {
+  void _openAiChatModal(
+    BuildContext context,
+    String initialQuestion,
+    UserProfile? profile,
+  ) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) =>
-          _AiChatModal(food: food, initialQuestion: initialQuestion),
+      builder: (_) => _AiChatModal(
+        food: food,
+        initialQuestion: initialQuestion,
+        profile: profile,
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool isBad = food.result == Result.bad;
+    ProfileViewModel? profileVm;
+    try {
+      profileVm = Provider.of<ProfileViewModel?>(context);
+    } catch (_) {
+      profileVm = null;
+    }
+    final profile = profileVm?.profile;
+    final allergens = profile?.allergens ?? const <String>[];
+    final targets = profile?.nutritionTargets ?? const <String, double>{};
+    final hasIngredients = !ProfileLabels.isMissing(food.ingredients);
+
+    final List<Widget> criterionCards = [];
+
+    // 1. Allergen Criteria from Profile
+    for (final code in allergens) {
+      final label = ProfileLabels.allergenLabel(code);
+      if (!hasIngredients) {
+        criterionCards.add(
+          _buildCriterionCard(
+            title: label,
+            icon: Icons.help_outline,
+            iconColor: const Color(0xFF8C600F),
+            description:
+                'Chưa có dữ liệu thành phần nên chưa thể xác nhận sản phẩm có chứa thành phần thuộc $label hay không.',
+            badgeText: 'Thiếu dữ liệu thành phần ➔ Chưa thể kết luận',
+            badgeBg: const Color(0xFFFDF5E2),
+            badgeTextColor: const Color(0xFF8C600F),
+          ),
+        );
+      } else {
+        final violated = AllergyEvaluator.evaluate(
+          userAllergens: [code],
+          ingredientsText: food.ingredients,
+        ).isNotEmpty;
+        criterionCards.add(
+          _buildCriterionCard(
+            title: label,
+            icon: violated ? Icons.cancel_outlined : Icons.check_circle_outline,
+            iconColor: violated ? const Color(0xFFB23A2B) : primaryGreen,
+            description: violated
+                ? 'Phát hiện thành phần liên quan đến $label trong bảng thành phần: ${food.ingredients}'
+                : 'Không ghi nhận thành phần thuộc $label trong dữ liệu thành phần hiện có.',
+            badgeText: violated
+                ? 'Có bằng chứng vi phạm ➔ Không phù hợp'
+                : 'Không vi phạm tiêu chí này',
+            badgeBg:
+                violated ? const Color(0xFFFCEAE6) : const Color(0xFFE4F1E5),
+            badgeTextColor: violated ? const Color(0xFFB23A2B) : primaryGreen,
+          ),
+        );
+      }
+    }
+
+    // 2. Sugar Criterion
+    final sugarVal = ProfileLabels.parseMetricNumber(food.sugar);
+    final sugarLimit = targets['sugars'];
+    if (sugarLimit != null || sugarVal != null) {
+      if (sugarVal == null) {
+        criterionCards.add(
+          _buildCriterionCard(
+            title: 'Hạn chế đường',
+            icon: Icons.help_outline,
+            iconColor: const Color(0xFF8C600F),
+            description:
+                'Chưa có số liệu đường/100 g để đối chiếu với mức cá nhân (≤ ${ProfileLabels.formatNumber(sugarLimit!)} g/100 g).',
+            badgeText: 'Chưa có dữ liệu đường',
+            badgeBg: const Color(0xFFFDF5E2),
+            badgeTextColor: const Color(0xFF8C600F),
+          ),
+        );
+      } else if (sugarLimit != null && sugarVal > sugarLimit) {
+        final diff =
+            double.parse((sugarVal - sugarLimit).toStringAsFixed(2));
+        criterionCards.add(
+          _buildCriterionCard(
+            title: 'Hạn chế đường',
+            icon: Icons.warning_amber_rounded,
+            iconColor: const Color(0xFF8C600F),
+            description:
+                'Đường ${food.sugar}/100 g. Mức cá nhân đã lưu: tối đa ${ProfileLabels.formatNumber(sugarLimit)} g/100 g, chênh +${ProfileLabels.formatNumber(diff)} g.',
+            badgeText: 'Vượt mức cá nhân ➔ Cần cân nhắc',
+            badgeBg: const Color(0xFFFDF5E2),
+            badgeTextColor: const Color(0xFF8C600F),
+          ),
+        );
+      } else if (sugarLimit != null) {
+        criterionCards.add(
+          _buildCriterionCard(
+            title: 'Hạn chế đường',
+            icon: Icons.check_circle_outline,
+            iconColor: primaryGreen,
+            description:
+                'Đường ${food.sugar}/100 g, nằm trong mức cá nhân đã lưu (≤ ${ProfileLabels.formatNumber(sugarLimit)} g/100 g).',
+            badgeText: 'Đạt mức cá nhân',
+            badgeBg: const Color(0xFFE4F1E5),
+            badgeTextColor: primaryGreen,
+          ),
+        );
+      } else {
+        criterionCards.add(
+          _buildCriterionCard(
+            title: 'Đường /100 g',
+            icon: Icons.info_outline,
+            iconColor: primaryGreen,
+            description:
+                'Hàm lượng đường ghi nhận: ${food.sugar}/100 g (chưa đặt ngưỡng giới hạn riêng trong hồ sơ).',
+            badgeText: 'Thông tin tham khảo',
+            badgeBg: const Color(0xFFE4F1E5),
+            badgeTextColor: primaryGreen,
+          ),
+        );
+      }
+    }
+
+    // 3. Salt / Sodium Criterion
+    final saltVal = ProfileLabels.parseMetricNumber(food.salt);
+    final saltLimit = targets['sodium'];
+    if (saltLimit != null || saltVal != null) {
+      if (saltVal == null) {
+        criterionCards.add(
+          _buildCriterionCard(
+            title: 'Hạn chế muối',
+            icon: Icons.help_outline,
+            iconColor: const Color(0xFF8C600F),
+            description:
+                'Chưa có số liệu muối/natri để đối chiếu với mức cá nhân (≤ ${ProfileLabels.formatNumber(saltLimit!)} g/100 g).',
+            badgeText: 'Chưa có dữ liệu muối',
+            badgeBg: const Color(0xFFFDF5E2),
+            badgeTextColor: const Color(0xFF8C600F),
+          ),
+        );
+      } else if (saltLimit != null && saltVal > saltLimit) {
+        final diff = double.parse((saltVal - saltLimit).toStringAsFixed(2));
+        criterionCards.add(
+          _buildCriterionCard(
+            title: 'Hạn chế muối',
+            icon: Icons.warning_amber_rounded,
+            iconColor: const Color(0xFF8C600F),
+            description:
+                'Muối ${food.salt}/100 g. Mức cá nhân đã lưu: tối đa ${ProfileLabels.formatNumber(saltLimit)} g/100 g, chênh +${ProfileLabels.formatNumber(diff)} g.',
+            badgeText: 'Vượt mức cá nhân ➔ Cần cân nhắc',
+            badgeBg: const Color(0xFFFDF5E2),
+            badgeTextColor: const Color(0xFF8C600F),
+          ),
+        );
+      } else if (saltLimit != null) {
+        criterionCards.add(
+          _buildCriterionCard(
+            title: 'Hạn chế muối',
+            icon: Icons.check_circle_outline,
+            iconColor: primaryGreen,
+            description:
+                'Muối ${food.salt}/100 g, nằm trong mức cá nhân đã lưu (≤ ${ProfileLabels.formatNumber(saltLimit)} g/100 g).',
+            badgeText: 'Đạt mức cá nhân',
+            badgeBg: const Color(0xFFE4F1E5),
+            badgeTextColor: primaryGreen,
+          ),
+        );
+      } else {
+        criterionCards.add(
+          _buildCriterionCard(
+            title: 'Muối /100 g',
+            icon: Icons.info_outline,
+            iconColor: primaryGreen,
+            description:
+                'Hàm lượng muối ghi nhận: ${food.salt}/100 g (chưa đặt ngưỡng giới hạn riêng trong hồ sơ).',
+            badgeText: 'Thông tin tham khảo',
+            badgeBg: const Color(0xFFE4F1E5),
+            badgeTextColor: primaryGreen,
+          ),
+        );
+      }
+    }
+
+    // 4. Other active nutrition targets from Profile
+    for (final entry in targets.entries) {
+      if (entry.key == 'sugars' || entry.key == 'sodium' || entry.value <= 0) {
+        continue;
+      }
+      final op = ProfileLabels.isMinTarget(entry.key) ? '≥' : '≤';
+      final unit = ProfileLabels.nutritionUnit(entry.key);
+      criterionCards.add(
+        _buildCriterionCard(
+          title: ProfileLabels.nutritionLabel(entry.key),
+          icon: Icons.tune,
+          iconColor: primaryGreen,
+          description:
+              'Mục tiêu cá nhân đã lưu: $op ${ProfileLabels.formatNumber(entry.value)} $unit / 100 g.',
+          badgeText: 'Tiêu chí theo hồ sơ',
+          badgeBg: const Color(0xFFE4F1E5),
+          badgeTextColor: primaryGreen,
+        ),
+      );
+    }
+
+    // 5. NOVA Criterion
+    final novaClean = food.nova.trim();
+    final bool hasNova = !ProfileLabels.isMissing(novaClean);
+    criterionCards.add(
+      _buildCriterionCard(
+        title: 'Mức độ chế biến (NOVA)',
+        icon: !hasNova
+            ? Icons.help_outline
+            : (novaClean == '4'
+                ? Icons.warning_amber_rounded
+                : Icons.check_circle_outline),
+        iconColor: !hasNova
+            ? const Color(0xFF8C600F)
+            : (novaClean == '4' ? const Color(0xFFB23A2B) : primaryGreen),
+        description: !hasNova
+            ? 'Chưa có dữ liệu phân loại NOVA cho sản phẩm này.'
+            : (novaClean == '4'
+                ? 'Sản phẩm xếp nhóm NOVA 4 — nhóm thực phẩm siêu chế biến cần hạn chế.'
+                : 'Sản phẩm thuộc nhóm NOVA $novaClean.'),
+        badgeText: !hasNova
+            ? 'Chưa có dữ liệu NOVA'
+            : (novaClean == '4' ? 'Nhóm siêu chế biến (NOVA 4)' : 'Phù hợp tiêu chí NOVA'),
+        badgeBg: !hasNova
+            ? const Color(0xFFFDF5E2)
+            : (novaClean == '4'
+                ? const Color(0xFFFCEAE6)
+                : const Color(0xFFE4F1E5)),
+        badgeTextColor: !hasNova
+            ? const Color(0xFF8C600F)
+            : (novaClean == '4' ? const Color(0xFFB23A2B) : primaryGreen),
+      ),
+    );
+
+    final List<String> missingFields = [];
+    if (!hasIngredients) missingFields.add('Thành phần');
+    if (ProfileLabels.isMissing(food.sugar)) missingFields.add('Đường');
+    if (ProfileLabels.isMissing(food.salt)) missingFields.add('Muối');
+    if (!hasNova) missingFields.add('NOVA');
 
     return Scaffold(
       appBar: AppBar(
@@ -45,88 +290,12 @@ class ExplanationPage extends StatelessWidget {
           const SizedBox(height: 14),
 
           Text(
-            isBad
-                ? 'Kết luận dựa trên 5 tiêu chí bạn đã chọn. Dị ứng sữa và NOVA 4 là các lý do quyết định.'
-                : food.reason,
+            food.reason,
             style: const TextStyle(fontSize: 14, color: inkText, height: 1.4),
           ),
           const SizedBox(height: 16),
 
-          // Criterion 1: Dị ứng sữa
-          _buildCriterionCard(
-            title: 'Dị ứng sữa',
-            icon: Icons.cancel_outlined,
-            iconColor: const Color(0xFFB23A2B),
-            description: food.ingredients.contains('sữa')
-                ? 'Thành phần ghi rõ “bột sữa 8%”. Đây là thành phần từ sữa, trùng tiêu chí dị ứng của bạn.'
-                : 'Thông tin dị ứng đầy đủ; không ghi nhận thành phần từ sữa.',
-            badgeText: food.ingredients.contains('sữa')
-                ? 'Có bằng chứng vi phạm ➔ Không phù hợp'
-                : 'Không vi phạm tiêu chí này',
-            badgeBg: food.ingredients.contains('sữa')
-                ? const Color(0xFFFCEAE6)
-                : const Color(0xFFE4F1E5),
-            badgeTextColor: food.ingredients.contains('sữa')
-                ? const Color(0xFFB23A2B)
-                : primaryGreen,
-          ),
-
-          // Criterion 2: Dị ứng đậu phộng
-          _buildCriterionCard(
-            title: 'Dị ứng đậu phộng',
-            icon: Icons.check_circle_outline,
-            iconColor: primaryGreen,
-            description:
-                'Thông tin dị ứng minh họa đầy đủ: có sữa, gluten, đậu nành; không ghi nhận đậu phộng.',
-            badgeText: 'Không vi phạm tiêu chí này trong dữ liệu hiện có',
-            badgeBg: const Color(0xFFE4F1E5),
-            badgeTextColor: primaryGreen,
-          ),
-
-          // Criterion 3: Hạn chế đường
-          _buildCriterionCard(
-            title: 'Hạn chế đường',
-            icon: Icons.warning_amber_rounded,
-            iconColor: const Color(0xFF8C600F),
-            description:
-                'Đường ${food.sugar}/100 g. Mức cá nhân đã lưu: tối đa 10 g/100 g, chênh +8 g.',
-            badgeText: 'Vượt mức cá nhân ➔ Cần cân nhắc',
-            badgeBg: const Color(0xFFFDF5E2),
-            badgeTextColor: const Color(0xFF8C600F),
-          ),
-
-          // Criterion 4: Hạn chế muối
-          _buildCriterionCard(
-            title: 'Hạn chế muối',
-            icon: Icons.warning_amber_rounded,
-            iconColor: const Color(0xFF8C600F),
-            description:
-                'Muối ${food.salt}/100 g. Mức cá nhân đã lưu: tối đa 0,30 g/100 g, chênh +0,12 g.',
-            badgeText: 'Vượt mức cá nhân ➔ Cần cân nhắc',
-            badgeBg: const Color(0xFFFDF5E2),
-            badgeTextColor: const Color(0xFF8C600F),
-          ),
-
-          // Criterion 5: Tránh NOVA 4
-          _buildCriterionCard(
-            title: 'Tránh NOVA 4',
-            icon: food.nova == '4'
-                ? Icons.cancel_outlined
-                : Icons.check_circle_outline,
-            iconColor:
-                food.nova == '4' ? const Color(0xFFB23A2B) : primaryGreen,
-            description: food.nova == '4'
-                ? 'Dữ liệu minh họa xếp sản phẩm ở NOVA 4, nhóm thực phẩm siêu chế biến mà bạn chọn tránh.'
-                : 'Sản phẩm thuộc NOVA ${food.nova}.',
-            badgeText: food.nova == '4'
-                ? 'Trùng tiêu chí cần tránh ➔ Không phù hợp'
-                : 'Phù hợp tiêu chí NOVA',
-            badgeBg: food.nova == '4'
-                ? const Color(0xFFFCEAE6)
-                : const Color(0xFFE4F1E5),
-            badgeTextColor:
-                food.nova == '4' ? const Color(0xFFB23A2B) : primaryGreen,
-          ),
+          ...criterionCards,
 
           const SizedBox(height: 10),
 
@@ -168,17 +337,19 @@ class ExplanationPage extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      _buildAiPromptChip(context, 'Bánh này có hợp tập gym?'),
                       _buildAiPromptChip(
-                          context, 'Chất nhũ hóa Lecithin có an toàn?'),
-                      _buildAiPromptChip(context, 'Trẻ em ăn được không?'),
+                          context, 'Sản phẩm này có hợp tập gym?', profile),
+                      _buildAiPromptChip(
+                          context, 'Thành phần nào cần lưu ý theo hồ sơ?', profile),
+                      _buildAiPromptChip(
+                          context, 'Trẻ em ăn được không?', profile),
                     ],
                   ),
                   const SizedBox(height: 12),
 
                   // Interactive Custom Question Bar
                   InkWell(
-                    onTap: () => _openAiChatModal(context, ''),
+                    onTap: () => _openAiChatModal(context, '', profile),
                     borderRadius: BorderRadius.circular(20),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -215,22 +386,25 @@ class ExplanationPage extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          // Required Data Notice Container
+          // Dynamic Required Data Notice Container
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: const Color(0xFFEAF0F6),
               borderRadius: BorderRadius.circular(16),
             ),
-            child: const Row(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.info_outline, color: Color(0xFF385570), size: 20),
-                SizedBox(width: 10),
+                const Icon(Icons.info_outline,
+                    color: Color(0xFF385570), size: 20),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Dữ liệu cần thiết đã có\nKhông thiếu thành phần, thông tin dị ứng, đường, muối hoặc NOVA cho lần đánh giá này. Gluten không được chọn nên không tham gia kết luận.',
-                    style: TextStyle(
+                    missingFields.isEmpty
+                        ? 'Dữ liệu cần thiết đã có\nCó đủ thông tin thành phần, đường, muối và NOVA cho lần đánh giá này.'
+                        : 'Còn thiếu dữ liệu: ${missingFields.join(', ')}\nCác mục thiếu được ghi nhận là "Chưa có dữ liệu", không suy đoán hoặc thay thế bằng 0.',
+                    style: const TextStyle(
                         fontSize: 12, color: Color(0xFF2C4359), height: 1.4),
                   ),
                 ),
@@ -239,16 +413,20 @@ class ExplanationPage extends StatelessWidget {
           ),
           const SizedBox(height: 20),
 
-          const Text(
-            'Các mức đường và muối là lựa chọn cá nhân trong bài tập, không phải ngưỡng y khoa. Nutri-Score C và Eco-Score B không thay thế việc kiểm tra dị ứng.\n\nChỉ mang tính tham khảo theo hồ sơ cá nhân, không phải chẩn đoán hay lời khuyên sức khỏe chung. Luôn kiểm tra nhãn thực tế.',
-            style: TextStyle(fontSize: 11, color: subText, height: 1.4),
+          Text(
+            'Các mức đường và muối là lựa chọn cá nhân trong hồ sơ của bạn, không phải ngưỡng y khoa. Nutri-Score (${food.nutriScore}) và Eco-Score (${food.ecoScore}) không thay thế việc kiểm tra dị ứng.\n\nChỉ mang tính tham khảo theo hồ sơ cá nhân, không phải chẩn đoán hay lời khuyên sức khỏe chung. Luôn kiểm tra nhãn thực tế.',
+            style: const TextStyle(fontSize: 11, color: subText, height: 1.4),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildAiPromptChip(BuildContext context, String promptText) {
+  Widget _buildAiPromptChip(
+    BuildContext context,
+    String promptText,
+    UserProfile? profile,
+  ) {
     return ActionChip(
       avatar:
           const Icon(Icons.chat_bubble_outline, size: 14, color: primaryGreen),
@@ -257,7 +435,7 @@ class ExplanationPage extends StatelessWidget {
       backgroundColor: Colors.white,
       side: const BorderSide(color: cardBorder),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      onPressed: () => _openAiChatModal(context, promptText),
+      onPressed: () => _openAiChatModal(context, promptText, profile),
     );
   }
 
@@ -287,10 +465,12 @@ class ExplanationPage extends StatelessWidget {
               children: [
                 Icon(icon, color: iconColor, size: 22),
                 const SizedBox(width: 10),
-                Text(
-                  title,
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
               ],
             ),
@@ -322,9 +502,14 @@ class ExplanationPage extends StatelessWidget {
 }
 
 class _AiChatModal extends StatefulWidget {
-  const _AiChatModal({required this.food, required this.initialQuestion});
+  const _AiChatModal({
+    required this.food,
+    required this.initialQuestion,
+    this.profile,
+  });
   final Food food;
   final String initialQuestion;
+  final UserProfile? profile;
 
   @override
   State<_AiChatModal> createState() => _AiChatModalState();
@@ -333,17 +518,19 @@ class _AiChatModal extends StatefulWidget {
 class _AiChatModalState extends State<_AiChatModal> {
   final TextEditingController _textController = TextEditingController();
   late List<Map<String, String>> _messages;
+  bool _isWaiting = false;
+  String _providerLabel = 'Trợ lý Ăn Lành';
 
   @override
   void initState() {
     super.initState();
     final firstQ = widget.initialQuestion.isNotEmpty
         ? widget.initialQuestion
-        : 'Sản phẩm này có an toàn với sức khỏe của tôi không?';
+        : 'Sản phẩm này có phù hợp với hồ sơ của tôi không?';
     _messages = [
       {'sender': 'user', 'text': firstQ},
-      {'sender': 'ai', 'text': _generateAiResponse(firstQ, widget.food)}
     ];
+    _fetchAiReply(firstQ);
   }
 
   @override
@@ -352,28 +539,30 @@ class _AiChatModalState extends State<_AiChatModal> {
     super.dispose();
   }
 
-  String _generateAiResponse(String question, Food food) {
-    final lower = question.toLowerCase();
-    if (lower.contains('gym') || lower.contains('tập')) {
-      return 'Dựa trên hồ sơ của bạn và bảng thành phần của ${food.name}: Sản phẩm chứa 45% yến mạch cung cấp tinh bột hấp thu chậm, nhưng chứa 18g đường/100g (vượt mức 10g cá nhân). Nếu bạn trong giai đoạn xiết cân, nên cân nhắc dùng loại nguyên bản ít đường hơn.';
-    } else if (lower.contains('lecithin') || lower.contains('nhũ hóa')) {
-      return 'Chất nhũ hóa Lecithin đậu nành được đánh giá là an toàn thực phẩm. Tuy nhiên, nếu bạn bị dị ứng đậu nành nặng thì nên lưu ý. Với hồ sơ dị ứng sữa của bạn, rủi ro chính nằm ở bột sữa 8%.';
-    } else if (lower.contains('trẻ em') || lower.contains('trẻ')) {
-      return 'Trẻ em trên 3 tuổi có thể ăn được bánh này. Tuy nhiên, do sản phẩm thuộc nhóm siêu chế biến NOVA 4 và có 18g đường, không nên cho trẻ ăn thường xuyên để tránh dư thừa đường.';
-    } else {
-      return 'Trợ lý AI Ăn Lành đã phân tích sản phẩm ${food.name}: Dù có 45% yến mạch giàu chất xơ, sản phẩm chứa bột sữa 8% (trùng dị ứng của bạn) và thuộc nhóm NOVA 4. Bạn có thể xem gợi ý các sản phẩm ít đường và không có sữa thay thế.';
-    }
+  Future<void> _fetchAiReply(String question) async {
+    setState(() => _isWaiting = true);
+    final reply = await AiService.askAboutProduct(
+      food: widget.food,
+      question: question,
+      profile: widget.profile,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isWaiting = false;
+      _providerLabel = reply.providerName;
+      _messages.add({'sender': 'ai', 'text': reply.text});
+    });
   }
 
   void _sendMessage() {
+    if (_isWaiting) return;
     final query = _textController.text.trim();
     if (query.isEmpty) return;
     setState(() {
       _messages.add({'sender': 'user', 'text': query});
-      _messages.add(
-          {'sender': 'ai', 'text': _generateAiResponse(query, widget.food)});
       _textController.clear();
     });
+    _fetchAiReply(query);
   }
 
   @override
@@ -419,7 +608,9 @@ class _AiChatModalState extends State<_AiChatModal> {
                               fontWeight: FontWeight.bold,
                               fontSize: 16,
                               color: inkText)),
-                      Text('Đang hỏi đáp về: ${widget.food.name}',
+                      Text('$_providerLabel · ${widget.food.name}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11, color: subText)),
                     ],
                   ),
@@ -435,8 +626,34 @@ class _AiChatModalState extends State<_AiChatModal> {
             // Messages List
             Expanded(
               child: ListView.builder(
-                itemCount: _messages.length,
+                itemCount: _messages.length + (_isWaiting ? 1 : 0),
                 itemBuilder: (ctx, idx) {
+                  if (_isWaiting && idx == _messages.length) {
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 6),
+                        padding: const EdgeInsets.all(14),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFE8F2E7),
+                          borderRadius: BorderRadius.only(
+                            topLeft: Radius.circular(16),
+                            topRight: Radius.circular(16),
+                            bottomLeft: Radius.circular(4),
+                            bottomRight: Radius.circular(16),
+                          ),
+                        ),
+                        child: const Text(
+                          'Đang phân tích dữ liệu sản phẩm...',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontStyle: FontStyle.italic,
+                            color: subText,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
                   final msg = _messages[idx];
                   final isUser = msg['sender'] == 'user';
                   return Align(

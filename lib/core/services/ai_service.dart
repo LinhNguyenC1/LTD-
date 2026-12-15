@@ -1,6 +1,22 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../business_logic/rules/ai_note_parser.dart';
+import '../../business_logic/rules/allergy_evaluator.dart';
+import '../../data/models/food.dart';
+import '../../data/models/user_profile.dart';
+import '../utils/profile_labels.dart';
+
+class AiChatReply {
+  final String text;
+  final bool isFromCloudAi;
+  final String providerName;
+
+  AiChatReply({
+    required this.text,
+    required this.isFromCloudAi,
+    required this.providerName,
+  });
+}
 
 class AiServiceResult {
   final List<ExtractedCriterion> criteria;
@@ -205,5 +221,180 @@ Nếu ghi chú không chứa tiêu chí ăn uống/dị ứng/dinh dưỡng nào
     } catch (_) {
       return [];
     }
+  }
+
+  static Future<AiChatReply> askAboutProduct({
+    required Food food,
+    required String question,
+    UserProfile? profile,
+    http.Client? client,
+    String? customApiKey,
+  }) async {
+    final cleanQuestion = question.trim();
+    final key = (customApiKey != null && customApiKey.trim().isNotEmpty)
+        ? customApiKey.trim()
+        : activeApiKey;
+
+    if (key.isEmpty || cleanQuestion.isEmpty) {
+      return AiChatReply(
+        text: _buildOfflineProductAnswer(
+          food: food,
+          question: cleanQuestion,
+          profile: profile,
+        ),
+        isFromCloudAi: false,
+        providerName: 'Trợ lý Ăn Lành (Offline)',
+      );
+    }
+
+    final allergenList = (profile?.allergens ?? const <String>[])
+        .map(ProfileLabels.allergenLabel)
+        .join(', ');
+    final targetSummary = ProfileLabels.summarizeTargets(
+      profile?.nutritionTargets ?? const <String, double>{},
+    );
+
+    final prompt = '''
+Bạn là trợ lý dinh dưỡng của ứng dụng Ăn Lành. Hãy trả lời ngắn gọn bằng tiếng Việt (3-5 câu), chỉ dựa trên thông tin sản phẩm và hồ sơ người dùng dưới đây, không bịa đặt số liệu.
+
+Sản phẩm: ${food.name} (${food.brand}, mã vạch: ${food.barcode})
+Thành phần: ${food.ingredients}
+Đường /100g: ${food.sugar}
+Muối /100g: ${food.salt}
+NOVA: ${food.nova} | Nutri-Score: ${food.nutriScore} | Eco-Score: ${food.ecoScore}
+Kết luận hiện tại: ${food.reason}
+
+Hồ sơ người dùng:
+- Dị ứng cần tránh: ${allergenList.isEmpty ? 'Không có' : allergenList}
+- Ngưỡng dinh dưỡng: $targetSummary
+
+Câu hỏi: "$cleanQuestion"
+''';
+
+    final httpClient = client ?? http.Client();
+    try {
+      final endpoint = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models/$_defaultModel:generateContent?key=$key',
+      );
+      final response = await httpClient
+          .post(
+            endpoint,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'contents': [
+                {
+                  'parts': [
+                    {'text': prompt}
+                  ]
+                }
+              ],
+              'generationConfig': {
+                'temperature': 0.2,
+              }
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body);
+        final candidates = body['candidates'] as List?;
+        if (candidates != null && candidates.isNotEmpty) {
+          final content = candidates.first['content'];
+          final parts = content?['parts'] as List?;
+          if (parts != null && parts.isNotEmpty) {
+            final rawText = parts.first['text'] as String?;
+            if (rawText != null && rawText.trim().isNotEmpty) {
+              return AiChatReply(
+                text: rawText.trim(),
+                isFromCloudAi: true,
+                providerName: 'Google Gemini 2.5 Flash',
+              );
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Fallback smoothly on network error, timeout, or invalid API key
+    } finally {
+      if (client == null) {
+        httpClient.close();
+      }
+    }
+
+    return AiChatReply(
+      text: _buildOfflineProductAnswer(
+        food: food,
+        question: cleanQuestion,
+        profile: profile,
+      ),
+      isFromCloudAi: false,
+      providerName: 'Trợ lý Ăn Lành (Offline)',
+    );
+  }
+
+  static String _buildOfflineProductAnswer({
+    required Food food,
+    required String question,
+    UserProfile? profile,
+  }) {
+    final lower = question.toLowerCase();
+    final allergens = profile?.allergens ?? const <String>[];
+    final targets = profile?.nutritionTargets ?? const <String, double>{};
+    final hasIngredients = !ProfileLabels.isMissing(food.ingredients);
+    final matchedAllergens = hasIngredients
+        ? AllergyEvaluator.evaluate(
+            userAllergens: allergens,
+            ingredientsText: food.ingredients,
+          )
+        : const <String>[];
+
+    final sugarVal = ProfileLabels.parseMetricNumber(food.sugar);
+    final saltVal = ProfileLabels.parseMetricNumber(food.salt);
+    final sugarLimit = targets['sugars'];
+    final saltLimit = targets['sodium'];
+
+    final List<String> notes = [];
+    if (matchedAllergens.isNotEmpty) {
+      notes.add(
+        'phát hiện ${matchedAllergens.map(ProfileLabels.allergenLabel).join(', ')}',
+      );
+    } else if (!hasIngredients) {
+      notes.add('chưa có dữ liệu thành phần để kiểm tra dị ứng');
+    }
+
+    if (sugarVal != null && sugarLimit != null && sugarVal > sugarLimit) {
+      notes.add(
+        'đường ${food.sugar}/100 g vượt mức cá nhân (≤ ${ProfileLabels.formatNumber(sugarLimit)} g)',
+      );
+    }
+    if (saltVal != null && saltLimit != null && saltVal > saltLimit) {
+      notes.add(
+        'muối ${food.salt}/100 g vượt mức cá nhân (≤ ${ProfileLabels.formatNumber(saltLimit)} g)',
+      );
+    }
+    if (food.nova.trim() == '4') {
+      notes.add('thuộc nhóm siêu chế biến NOVA 4');
+    }
+
+    final summaryDetail = notes.isNotEmpty
+        ? 'Điểm cần lưu ý: ${notes.join('; ')}.'
+        : (food.result == Result.unknown
+            ? 'Sản phẩm còn thiếu một số trường dữ liệu nên cần xem thêm nhãn bao bì.'
+            : 'Chưa ghi nhận vi phạm với hồ sơ hiện tại của bạn.');
+
+    if (lower.contains('gym') || lower.contains('tập')) {
+      final sugarInfo = ProfileLabels.isMissing(food.sugar)
+          ? 'chưa có số liệu đường'
+          : 'có ${food.sugar} đường/100 g';
+      return 'Đối chiếu cho mục tiêu tập luyện với ${food.name} (${food.brand}): sản phẩm $sugarInfo, muối ${food.salt}, NOVA ${food.nova}. $summaryDetail';
+    }
+    if (lower.contains('trẻ em') || lower.contains('trẻ')) {
+      return 'Với trẻ em khi dùng ${food.name} (${food.brand}): đường ${food.sugar}/100 g, muối ${food.salt}/100 g, Nutri-Score ${food.nutriScore}. $summaryDetail';
+    }
+    if (lower.contains('thành phần') || lower.contains('dị ứng') || lower.contains('lưu ý')) {
+      return 'Thành phần của ${food.name}: ${food.ingredients}. $summaryDetail';
+    }
+
+    return 'Đánh giá nhanh cho ${food.name} (${food.brand}): đường ${food.sugar}, muối ${food.salt}, NOVA ${food.nova}, Nutri-Score ${food.nutriScore}. $summaryDetail';
   }
 }

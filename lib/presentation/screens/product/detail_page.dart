@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../business_logic/rules/allergy_evaluator.dart';
 import '../../../business_logic/viewmodels/history_viewmodel.dart';
+import '../../../business_logic/viewmodels/profile_viewmodel.dart';
 import '../../../data/models/food.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/profile_labels.dart';
 import '../../widgets/status_badge.dart';
 import '../../widgets/pack_widget.dart';
 import 'explanation_page.dart';
@@ -12,10 +15,147 @@ class DetailPage extends StatelessWidget {
   const DetailPage({super.key, required this.food});
   final Food food;
 
+  static int _rankResult(Result r) {
+    switch (r) {
+      case Result.good:
+        return 3;
+      case Result.warn:
+        return 2;
+      case Result.unknown:
+        return 1;
+      case Result.bad:
+        return 0;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isUnknown = food.result == Result.unknown;
     final bool isBad = food.result == Result.bad;
+
+    ProfileViewModel? profileVm;
+    try {
+      profileVm = Provider.of<ProfileViewModel?>(context);
+    } catch (_) {
+      profileVm = null;
+    }
+
+    HistoryViewModel? historyVm;
+    try {
+      historyVm = Provider.of<HistoryViewModel?>(context);
+    } catch (_) {
+      historyVm = null;
+    }
+
+    final profile = profileVm?.profile;
+    final allergens = profile?.allergens ?? const <String>[];
+    final targets = profile?.nutritionTargets ?? const <String, double>{};
+    final hasIngredients = !ProfileLabels.isMissing(food.ingredients);
+    final matchedAllergens = hasIngredients
+        ? AllergyEvaluator.evaluate(
+            userAllergens: allergens,
+            ingredientsText: food.ingredients,
+          )
+        : const <String>[];
+
+    final sugarVal = ProfileLabels.parseMetricNumber(food.sugar);
+    final saltVal = ProfileLabels.parseMetricNumber(food.salt);
+    final sugarLimit = targets['sugars'];
+    final saltLimit = targets['sodium'];
+
+    final List<String> pros = [];
+    final List<String> risks = [];
+    int score = 100;
+
+    if (matchedAllergens.isNotEmpty) {
+      score -= 55;
+      risks.add(
+        'Trùng dị ứng: ${matchedAllergens.map(ProfileLabels.allergenLabel).join(', ')}',
+      );
+    } else if (isBad) {
+      score -= 45;
+      risks.add(food.reason);
+    } else if (hasIngredients) {
+      pros.add('Không phát hiện chất dị ứng theo hồ sơ');
+    }
+
+    if (sugarVal != null) {
+      if (sugarLimit != null && sugarVal > sugarLimit) {
+        score -= 15;
+        risks.add(
+          'Đường ${food.sugar} vượt ngưỡng ≤ ${ProfileLabels.formatNumber(sugarLimit)} g',
+        );
+      } else {
+        pros.add('Đường ${food.sugar}/100 g trong ngưỡng');
+      }
+    }
+
+    if (saltVal != null) {
+      if (saltLimit != null && saltVal > saltLimit) {
+        score -= 15;
+        risks.add(
+          'Muối ${food.salt} vượt ngưỡng ≤ ${ProfileLabels.formatNumber(saltLimit)} g',
+        );
+      } else {
+        pros.add('Muối ${food.salt}/100 g hợp lý');
+      }
+    }
+
+    final novaClean = food.nova.trim();
+    if (novaClean == '4') {
+      score -= 15;
+      risks.add('Thực phẩm siêu chế biến (NOVA 4)');
+    } else if (novaClean == '1' || novaClean == '2' || novaClean == '3') {
+      pros.add('Mức chế biến NOVA $novaClean');
+    }
+
+    final nutriClean = food.nutriScore.trim().toUpperCase();
+    if (nutriClean == 'A' || nutriClean == 'B') {
+      pros.add('Nutri-Score $nutriClean');
+    } else if (nutriClean == 'D' || nutriClean == 'E') {
+      score -= 10;
+      risks.add('Nutri-Score $nutriClean');
+    }
+
+    if (isUnknown) {
+      risks.add('Thiếu dữ liệu nhãn để kết luận đầy đủ');
+    }
+
+    final int clampedScore = score.clamp(0, 100);
+    final String prosText = pros.isNotEmpty
+        ? pros.map((p) => '• $p').join('\n')
+        : '• Chưa ghi nhận điểm nổi bật từ dữ liệu hiện có';
+    final String risksText = risks.isNotEmpty
+        ? risks.map((r) => '• $r').join('\n')
+        : '• Chưa ghi nhận rủi ro theo hồ sơ hiện tại';
+
+    final String headlineText;
+    if (isBad) {
+      headlineText = matchedAllergens.isNotEmpty
+          ? 'Phát hiện ${matchedAllergens.map(ProfileLabels.allergenLabel).join(', ')}'
+          : 'Không phù hợp với hồ sơ của bạn';
+    } else if (isUnknown) {
+      headlineText = 'Chưa thể kết luận phù hợp';
+    } else if (food.result == Result.warn) {
+      headlineText = 'Cần cân nhắc theo mục tiêu của bạn';
+    } else {
+      headlineText = 'Phù hợp với hồ sơ của bạn';
+    }
+
+    final historyFoods = (historyVm?.allItems ?? [])
+        .map((item) => item.toFood())
+        .where((item) => item.id != food.id)
+        .toList();
+
+    final betterCandidates = food.result == Result.good
+        ? <Food>[]
+        : (historyFoods
+            .where((item) => _rankResult(item.result) > _rankResult(food.result))
+            .toList()
+          ..sort((a, b) =>
+              _rankResult(b.result).compareTo(_rankResult(a.result))));
+    final Food? betterAlternative =
+        betterCandidates.isNotEmpty ? betterCandidates.first : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -84,13 +224,7 @@ class DetailPage extends StatelessWidget {
                 StatusBadge(result: food.result, fontSize: 13),
                 const SizedBox(height: 12),
                 Text(
-                  isBad
-                      ? (food.id == 'cocoa'
-                          ? 'Có sữa, không hợp hồ sơ của bạn'
-                          : 'Không phù hợp với hồ sơ của bạn')
-                      : isUnknown
-                          ? 'Chưa thể kết luận phù hợp'
-                          : 'Phù hợp với hồ sơ của bạn',
+                  headlineText,
                   style: const TextStyle(
                       fontSize: 20, fontWeight: FontWeight.w900),
                 ),
@@ -125,7 +259,7 @@ class DetailPage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // AI Analysis & Pros/Cons Card
+          // Dynamic Profile Analysis & Pros/Cons Card
           Card(
             elevation: 0,
             color: Colors.white,
@@ -145,7 +279,7 @@ class DetailPage extends StatelessWidget {
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          'Phân tích AI theo hồ sơ',
+                          'Phân tích theo hồ sơ',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 14,
@@ -154,22 +288,33 @@ class DetailPage extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: isBad
-                              ? const Color(0xFFFCEAE6)
-                              : const Color(0xFFE4F1E5),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          isBad ? 'AI Score: 35/100' : 'AI Score: 92/100',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color:
-                                isBad ? const Color(0xFFB23A2B) : primaryGreen,
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isBad
+                                ? const Color(0xFFFCEAE6)
+                                : isUnknown
+                                    ? const Color(0xFFF0F4F1)
+                                    : const Color(0xFFE4F1E5),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            isUnknown
+                                ? 'Chưa đủ dữ liệu'
+                                : 'Điểm: $clampedScore/100',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: isBad
+                                  ? const Color(0xFFB23A2B)
+                                  : isUnknown
+                                      ? subText
+                                      : primaryGreen,
+                            ),
                           ),
                         ),
                       )
@@ -186,16 +331,16 @@ class DetailPage extends StatelessWidget {
                             color: const Color(0xFFE4F1E5),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              const Row(
                                 children: [
                                   Icon(Icons.add_circle_outline,
                                       size: 14, color: primaryGreen),
                                   SizedBox(width: 4),
                                   Expanded(
-                                    child: Text('Điểm cộng AI',
+                                    child: Text('Điểm cộng',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -205,13 +350,14 @@ class DetailPage extends StatelessWidget {
                                   ),
                                 ],
                               ),
-                              SizedBox(height: 4),
+                              const SizedBox(height: 4),
                               Text(
-                                  '• Yến mạch 45% giàu chất xơ\n• Lượng muối vừa phải',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: inkText,
-                                      height: 1.3)),
+                                prosText,
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    color: inkText,
+                                    height: 1.3),
+                              ),
                             ],
                           ),
                         ),
@@ -224,16 +370,16 @@ class DetailPage extends StatelessWidget {
                             color: const Color(0xFFFCEAE6),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              const Row(
                                 children: [
                                   Icon(Icons.remove_circle_outline,
                                       size: 14, color: Color(0xFFB23A2B)),
                                   SizedBox(width: 4),
                                   Expanded(
-                                    child: Text('Rủi ro AI phát hiện',
+                                    child: Text('Rủi ro phát hiện',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -243,13 +389,14 @@ class DetailPage extends StatelessWidget {
                                   ),
                                 ],
                               ),
-                              SizedBox(height: 4),
+                              const SizedBox(height: 4),
                               Text(
-                                  '• Trùng dị ứng: Bột sữa 8%\n• Siêu chế biến: NOVA 4',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: inkText,
-                                      height: 1.3)),
+                                risksText,
+                                style: const TextStyle(
+                                    fontSize: 11,
+                                    color: inkText,
+                                    height: 1.3),
+                              ),
                             ],
                           ),
                         ),
@@ -332,9 +479,9 @@ class DetailPage extends StatelessWidget {
                 _buildDataRow('Đường', food.sugar),
                 _buildDataRow('Muối', food.salt),
                 const SizedBox(height: 8),
-                const Text(
-                  'Vượt mức cá nhân: đường 10 g và muối 0,30 g trên 100 g. Đây không phải ngưỡng y khoa.',
-                  style: TextStyle(fontSize: 11, color: subText),
+                Text(
+                  'Ngưỡng cá nhân đang áp dụng: ${ProfileLabels.summarizeTargets(targets)}. Đây không phải ngưỡng y khoa.',
+                  style: const TextStyle(fontSize: 11, color: subText),
                 ),
               ],
             ),
@@ -358,8 +505,8 @@ class DetailPage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // GỢI Ý SẢN PHẨM PHÙ HỢP HƠN (AI & Rule Based Recommended Alternatives)
-          if (food.id != foodOriginal.id)
+          // GỢI Ý SẢN PHẨM PHÙ HỢP HƠN (từ dữ liệu thật trong lịch sử/CSDL)
+          if (betterAlternative != null)
             Card(
               elevation: 0,
               color: Colors.white,
@@ -387,19 +534,18 @@ class DetailPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Dựa trên hồ sơ ăn uống cá nhân của bạn, đây là lựa chọn thay thế tốt hơn:',
+                      'Dựa trên hồ sơ ăn uống và các sản phẩm đã quét của bạn:',
                       style: TextStyle(fontSize: 12, color: subText),
                     ),
                     const SizedBox(height: 12),
 
-                    // Alternative Product Card
                     InkWell(
                       onTap: () {
                         Navigator.pushReplacement(
                           context,
                           MaterialPageRoute(
                             builder: (_) =>
-                                const DetailPage(food: foodOriginal),
+                                DetailPage(food: betterAlternative),
                           ),
                         );
                       },
@@ -412,27 +558,29 @@ class DetailPage extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            const PackWidget(food: foodOriginal, small: true),
+                            PackWidget(food: betterAlternative, small: true),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(foodOriginal.brand,
+                                  Text(betterAlternative.brand,
                                       style: const TextStyle(
                                           fontSize: 11, color: subText)),
                                   Text(
-                                    foodOriginal.name,
+                                    betterAlternative.name,
                                     style: const TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.bold),
                                   ),
                                   const SizedBox(height: 4),
-                                  StatusBadge(result: foodOriginal.result),
+                                  StatusBadge(result: betterAlternative.result),
                                   const SizedBox(height: 4),
-                                  const Text(
-                                    '✓ Không chứa sữa · NOVA 3 · Ít đường',
-                                    style: TextStyle(
+                                  Text(
+                                    betterAlternative.summaryTags,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.bold,
                                       color: primaryGreen,
@@ -451,7 +599,7 @@ class DetailPage extends StatelessWidget {
                 ),
               ),
             ),
-          const SizedBox(height: 20),
+          if (betterAlternative != null) const SizedBox(height: 20),
 
           // Referenced Products Section
           const Text(
@@ -461,12 +609,7 @@ class DetailPage extends StatelessWidget {
           const SizedBox(height: 10),
           Builder(
             builder: (ctx) {
-              final historyVm = Provider.of<HistoryViewModel?>(ctx);
-              final referencedFoods = (historyVm?.allItems ?? [])
-                  .map((item) => item.toFood())
-                  .where((item) => item.id != food.id)
-                  .take(3)
-                  .toList();
+              final referencedFoods = historyFoods.take(3).toList();
 
               if (referencedFoods.isEmpty) {
                 return Card(
@@ -564,7 +707,7 @@ class DetailPage extends StatelessWidget {
           const SizedBox(height: 16),
 
           const Text(
-            'Dữ liệu minh họa · Đã xem hôm nay\nNguồn tra cứu dự kiến: Open Food Facts\nChỉ mang tính tham khảo theo hồ sơ cá nhân, không phải chẩn đoán hay lời khuyên sức khỏe chung.',
+            'Nguồn tra cứu: Open Food Facts & bộ nhớ đệm thiết bị\nChỉ mang tính tham khảo theo hồ sơ cá nhân, không phải chẩn đoán hay lời khuyên y khoa.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11, color: subText, height: 1.4),
           ),

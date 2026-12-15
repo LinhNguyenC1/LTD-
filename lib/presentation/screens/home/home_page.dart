@@ -5,6 +5,7 @@ import '../../../business_logic/viewmodels/history_viewmodel.dart';
 import '../../../business_logic/viewmodels/profile_viewmodel.dart';
 import '../../../data/models/food.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/profile_labels.dart';
 import '../../widgets/status_badge.dart';
 import '../../widgets/pack_widget.dart';
 import 'search_page.dart';
@@ -16,12 +17,14 @@ class HomePage extends StatelessWidget {
     required this.onOpenFood,
     required this.onEditProfile,
     required this.onCompare,
+    this.onViewAllHistory,
   });
 
   final VoidCallback onScan;
   final void Function(Food) onOpenFood;
   final VoidCallback onEditProfile;
   final VoidCallback onCompare;
+  final VoidCallback? onViewAllHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -61,28 +64,16 @@ class HomePage extends StatelessWidget {
                 ),
               ],
             ),
-            Row(
-              children: [
-                IconButton(
-                  key: const Key('home_search_icon'),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const SearchPage()),
-                    );
-                  },
-                  icon: const Icon(Icons.search, color: primaryGreen),
-                ),
-                IconButton(
-                  onPressed: () {},
-                  icon: const Icon(Icons.eco_outlined, color: primaryGreen),
-                ),
-                IconButton(
-                  onPressed: () {},
-                  icon: const Icon(Icons.wb_sunny_outlined, color: subText),
-                ),
-              ],
-            )
+            IconButton(
+              key: const Key('home_search_icon'),
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SearchPage()),
+                );
+              },
+              icon: const Icon(Icons.search, color: primaryGreen),
+            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -267,15 +258,8 @@ class HomePage extends StatelessWidget {
                           )
                         ]
                       : allergens.map((a) {
-                          final labelName = a == 'milk'
-                              ? 'Dị ứng sữa'
-                              : a == 'peanut'
-                                  ? 'Dị ứng đậu phộng'
-                                  : a == 'gluten'
-                                      ? 'Dị ứng gluten'
-                                      : 'Dị ứng $a';
                           return Chip(
-                            label: Text(labelName,
+                            label: Text(ProfileLabels.allergenLabel(a),
                                 style: const TextStyle(fontSize: 11)),
                             backgroundColor: const Color(0xFFF2F4F2),
                             visualDensity: VisualDensity.compact,
@@ -283,9 +267,11 @@ class HomePage extends StatelessWidget {
                         }).toList(),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Hạn chế đường, muối · Tránh NOVA 4',
-                  style: TextStyle(color: subText, fontSize: 13),
+                Text(
+                  ProfileLabels.summarizeTargets(
+                    profile?.nutritionTargets ?? const {},
+                  ),
+                  style: const TextStyle(color: subText, fontSize: 13),
                 ),
                 const SizedBox(height: 8),
                 const Row(
@@ -355,7 +341,7 @@ class HomePage extends StatelessWidget {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             TextButton(
-              onPressed: () {},
+              onPressed: onViewAllHistory,
               child:
                   const Text('Tất cả', style: TextStyle(color: primaryGreen)),
             ),
@@ -444,7 +430,7 @@ class HomePage extends StatelessWidget {
 
         // Footer Disclaimer
         const Text(
-          'Đánh giá theo hồ sơ cá nhân, chỉ mang tính tham khảo. Dữ liệu trong bản thiết kế là minh họa.',
+          'Đánh giá theo hồ sơ cá nhân, chỉ mang tính tham khảo. Luôn kiểm tra nhãn thực tế trên bao bì.',
           style: TextStyle(fontSize: 11, color: subText, height: 1.4),
           textAlign: TextAlign.center,
         ),

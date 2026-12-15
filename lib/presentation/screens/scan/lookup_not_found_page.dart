@@ -3,10 +3,12 @@ import '../../../core/theme/app_theme.dart';
 
 class LookupNotFoundPage extends StatelessWidget {
   final String barcode;
+  final VoidCallback? onGoHome;
 
   const LookupNotFoundPage({
     super.key,
     this.barcode = '8930000000999',
+    this.onGoHome,
   });
 
   @override
@@ -135,7 +137,10 @@ class LookupNotFoundPage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           OutlinedButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () {
+              Navigator.pop(context);
+              onGoHome?.call();
+            },
             style: OutlinedButton.styleFrom(
               minimumSize: const Size.fromHeight(52),
               shape: RoundedRectangleBorder(
@@ -145,7 +150,7 @@ class LookupNotFoundPage extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           const Text(
-            'Nguồn tra cứu dự kiến: Open Food Facts. Dữ liệu trong bản thiết kế là minh họa.',
+            'Nguồn tra cứu: Open Food Facts.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11, color: subText),
           ),

@@ -148,6 +148,12 @@ class _ShellState extends State<Shell> {
         onOpenFood: openFoodDetail,
         onEditProfile: () => setState(() => tab = 3),
         onCompare: openCompareSelect,
+        onViewAllHistory: () {
+          setState(() => tab = 2);
+          try {
+            context.read<HistoryViewModel>().loadHistory();
+          } catch (_) {}
+        },
       ),
       ScanPage(onOpenFood: openFoodDetail),
       HistoryPage(onOpenFood: openFoodDetail),
