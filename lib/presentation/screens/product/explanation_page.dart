@@ -89,44 +89,53 @@ class ExplanationPage extends StatelessWidget {
 
     // 2. Sugar Criterion
     final sugarVal = ProfileLabels.parseMetricNumber(food.sugar);
-    final sugarLimit = targets['sugars'];
+    final sugarMin = targets['sugars_min'];
+    final sugarMax = targets['sugars'];
+    final bool isSugarMin = sugarMin != null;
+    final double? sugarLimit = sugarMin ?? sugarMax;
     if (sugarLimit != null || sugarVal != null) {
       if (sugarVal == null) {
+        final op = isSugarMin ? '≥' : '≤';
         criterionCards.add(
           _buildCriterionCard(
-            title: 'Hạn chế đường',
+            title: isSugarMin ? 'Tăng cường đường' : 'Hạn chế đường',
             icon: Icons.help_outline,
             iconColor: const Color(0xFF8C600F),
             description:
-                'Chưa có số liệu đường/100 g để đối chiếu với mức cá nhân (≤ ${ProfileLabels.formatNumber(sugarLimit!)} g/100 g).',
+                'Chưa có số liệu đường/100 g để đối chiếu với mức cá nhân ($op ${ProfileLabels.formatNumber(sugarLimit!)} g/100 g).',
             badgeText: 'Chưa có dữ liệu đường',
             badgeBg: const Color(0xFFFDF5E2),
             badgeTextColor: const Color(0xFF8C600F),
           ),
         );
-      } else if (sugarLimit != null && sugarVal > sugarLimit) {
-        final diff =
-            double.parse((sugarVal - sugarLimit).toStringAsFixed(2));
+      } else if (sugarLimit != null &&
+          ((isSugarMin && sugarVal < sugarLimit) ||
+              (!isSugarMin && sugarVal > sugarLimit))) {
+        final diff = double.parse((sugarVal - sugarLimit).abs().toStringAsFixed(2));
         criterionCards.add(
           _buildCriterionCard(
-            title: 'Hạn chế đường',
+            title: isSugarMin ? 'Tăng cường đường' : 'Hạn chế đường',
             icon: Icons.warning_amber_rounded,
             iconColor: const Color(0xFF8C600F),
-            description:
-                'Đường ${food.sugar}/100 g. Mức cá nhân đã lưu: tối đa ${ProfileLabels.formatNumber(sugarLimit)} g/100 g, chênh +${ProfileLabels.formatNumber(diff)} g.',
-            badgeText: 'Vượt mức cá nhân ➔ Cần cân nhắc',
+            description: isSugarMin
+                ? 'Đường ${food.sugar}/100 g. Mức cá nhân đã lưu: tối thiểu ${ProfileLabels.formatNumber(sugarLimit)} g/100 g, thiếu -${ProfileLabels.formatNumber(diff)} g.'
+                : 'Đường ${food.sugar}/100 g. Mức cá nhân đã lưu: tối đa ${ProfileLabels.formatNumber(sugarLimit)} g/100 g, chênh +${ProfileLabels.formatNumber(diff)} g.',
+            badgeText: isSugarMin
+                ? 'Chưa đạt mục tiêu ➔ Cần cân nhắc'
+                : 'Vượt mức cá nhân ➔ Cần cân nhắc',
             badgeBg: const Color(0xFFFDF5E2),
             badgeTextColor: const Color(0xFF8C600F),
           ),
         );
       } else if (sugarLimit != null) {
+        final op = isSugarMin ? '≥' : '≤';
         criterionCards.add(
           _buildCriterionCard(
-            title: 'Hạn chế đường',
+            title: isSugarMin ? 'Tăng cường đường' : 'Hạn chế đường',
             icon: Icons.check_circle_outline,
             iconColor: primaryGreen,
             description:
-                'Đường ${food.sugar}/100 g, nằm trong mức cá nhân đã lưu (≤ ${ProfileLabels.formatNumber(sugarLimit)} g/100 g).',
+                'Đường ${food.sugar}/100 g, đạt mức cá nhân đã lưu ($op ${ProfileLabels.formatNumber(sugarLimit)} g/100 g).',
             badgeText: 'Đạt mức cá nhân',
             badgeBg: const Color(0xFFE4F1E5),
             badgeTextColor: primaryGreen,
@@ -150,43 +159,53 @@ class ExplanationPage extends StatelessWidget {
 
     // 3. Salt / Sodium Criterion
     final saltVal = ProfileLabels.parseMetricNumber(food.salt);
-    final saltLimit = targets['sodium'];
+    final saltMin = targets['sodium_min'];
+    final saltMax = targets['sodium'];
+    final bool isSaltMin = saltMin != null;
+    final double? saltLimit = saltMin ?? saltMax;
     if (saltLimit != null || saltVal != null) {
       if (saltVal == null) {
+        final op = isSaltMin ? '≥' : '≤';
         criterionCards.add(
           _buildCriterionCard(
-            title: 'Hạn chế muối',
+            title: isSaltMin ? 'Bổ sung muối' : 'Hạn chế muối',
             icon: Icons.help_outline,
             iconColor: const Color(0xFF8C600F),
             description:
-                'Chưa có số liệu muối/natri để đối chiếu với mức cá nhân (≤ ${ProfileLabels.formatNumber(saltLimit!)} g/100 g).',
+                'Chưa có số liệu muối/natri để đối chiếu với mức cá nhân ($op ${ProfileLabels.formatNumber(saltLimit!)} g/100 g).',
             badgeText: 'Chưa có dữ liệu muối',
             badgeBg: const Color(0xFFFDF5E2),
             badgeTextColor: const Color(0xFF8C600F),
           ),
         );
-      } else if (saltLimit != null && saltVal > saltLimit) {
-        final diff = double.parse((saltVal - saltLimit).toStringAsFixed(2));
+      } else if (saltLimit != null &&
+          ((isSaltMin && saltVal < saltLimit) ||
+              (!isSaltMin && saltVal > saltLimit))) {
+        final diff = double.parse((saltVal - saltLimit).abs().toStringAsFixed(2));
         criterionCards.add(
           _buildCriterionCard(
-            title: 'Hạn chế muối',
+            title: isSaltMin ? 'Bổ sung muối' : 'Hạn chế muối',
             icon: Icons.warning_amber_rounded,
             iconColor: const Color(0xFF8C600F),
-            description:
-                'Muối ${food.salt}/100 g. Mức cá nhân đã lưu: tối đa ${ProfileLabels.formatNumber(saltLimit)} g/100 g, chênh +${ProfileLabels.formatNumber(diff)} g.',
-            badgeText: 'Vượt mức cá nhân ➔ Cần cân nhắc',
+            description: isSaltMin
+                ? 'Muối ${food.salt}/100 g. Mức cá nhân đã lưu: tối thiểu ${ProfileLabels.formatNumber(saltLimit)} g/100 g, thiếu -${ProfileLabels.formatNumber(diff)} g.'
+                : 'Muối ${food.salt}/100 g. Mức cá nhân đã lưu: tối đa ${ProfileLabels.formatNumber(saltLimit)} g/100 g, chênh +${ProfileLabels.formatNumber(diff)} g.',
+            badgeText: isSaltMin
+                ? 'Chưa đạt mục tiêu ➔ Cần cân nhắc'
+                : 'Vượt mức cá nhân ➔ Cần cân nhắc',
             badgeBg: const Color(0xFFFDF5E2),
             badgeTextColor: const Color(0xFF8C600F),
           ),
         );
       } else if (saltLimit != null) {
+        final op = isSaltMin ? '≥' : '≤';
         criterionCards.add(
           _buildCriterionCard(
-            title: 'Hạn chế muối',
+            title: isSaltMin ? 'Bổ sung muối' : 'Hạn chế muối',
             icon: Icons.check_circle_outline,
             iconColor: primaryGreen,
             description:
-                'Muối ${food.salt}/100 g, nằm trong mức cá nhân đã lưu (≤ ${ProfileLabels.formatNumber(saltLimit)} g/100 g).',
+                'Muối ${food.salt}/100 g, đạt mức cá nhân đã lưu ($op ${ProfileLabels.formatNumber(saltLimit)} g/100 g).',
             badgeText: 'Đạt mức cá nhân',
             badgeBg: const Color(0xFFE4F1E5),
             badgeTextColor: primaryGreen,
@@ -210,7 +229,11 @@ class ExplanationPage extends StatelessWidget {
 
     // 4. Other active nutrition targets from Profile
     for (final entry in targets.entries) {
-      if (entry.key == 'sugars' || entry.key == 'sodium' || entry.value <= 0) {
+      if (entry.key == 'sugars' ||
+          entry.key == 'sugars_min' ||
+          entry.key == 'sodium' ||
+          entry.key == 'sodium_min' ||
+          entry.value <= 0) {
         continue;
       }
       final op = ProfileLabels.isMinTarget(entry.key) ? '≥' : '≤';

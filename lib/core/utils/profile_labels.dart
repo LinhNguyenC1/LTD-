@@ -68,19 +68,69 @@ class ProfileLabels {
     return 'Dị ứng $normalized';
   }
 
-  static String nutritionLabel(String key) {
-    return _nutritionShortNames[key] ?? key;
+  static String baseNutritionKey(String key) {
+    final clean = key.trim().toLowerCase();
+    if (clean == 'protein_min') return 'protein_min';
+    if (clean.endsWith('_min')) {
+      return clean.substring(0, clean.length - 4);
+    }
+    if (clean.endsWith('_max')) {
+      return clean.substring(0, clean.length - 4);
+    }
+    return clean;
   }
 
-  static bool isMinTarget(String key) => _minTargetKeys.contains(key);
+  static String nutritionLabel(String key) {
+    final clean = key.trim().toLowerCase();
+    if (_nutritionShortNames.containsKey(clean)) {
+      return _nutritionShortNames[clean]!;
+    }
+    final base = baseNutritionKey(clean);
+    if (base == 'protein') return 'Đạm';
+    return _nutritionShortNames[base] ?? key;
+  }
+
+  static bool isMinTarget(String key) {
+    final clean = key.trim().toLowerCase();
+    if (clean.endsWith('_min')) return true;
+    if (clean.endsWith('_max')) return false;
+    return _minTargetKeys.contains(clean);
+  }
+
+  static String oppositeNutritionKey(String key) {
+    final base = baseNutritionKey(key);
+    final isMin = isMinTarget(key);
+    if (isMin) {
+      if (base == 'protein_min') return 'protein_max';
+      if (_minTargetKeys.contains(base)) return '${base}_max';
+      return base;
+    }
+    if (base == 'protein_min') return 'protein_min';
+    if (_minTargetKeys.contains(base)) return base;
+    return '${base}_min';
+  }
+
+  static String profileNutritionFieldLabel(String key, {String? fallbackTitle}) {
+    final label = nutritionLabel(key);
+    final unit = nutritionUnit(key);
+    final suffix = isMinTarget(key) ? 'tối thiểu' : 'tối đa';
+    if (label != key) {
+      return '$label $suffix ($unit / 100g)';
+    }
+    if (fallbackTitle != null && fallbackTitle.trim().isNotEmpty) {
+      return '${fallbackTitle.trim()} ($unit / 100g)';
+    }
+    return key;
+  }
 
   static String nutritionUnit(String key) {
-    if (key == 'calories' || key == 'energy_kcal') return 'kcal';
-    if (key == 'cholesterol' ||
-        key == 'calcium' ||
-        key == 'iron' ||
-        key == 'potassium' ||
-        key == 'vitamin_c') {
+    final base = baseNutritionKey(key);
+    if (base == 'calories' || base == 'energy_kcal') return 'kcal';
+    if (base == 'cholesterol' ||
+        base == 'calcium' ||
+        base == 'iron' ||
+        base == 'potassium' ||
+        base == 'vitamin_c') {
       return 'mg';
     }
     return 'g';

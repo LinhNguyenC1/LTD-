@@ -149,19 +149,24 @@ class AiService {
 Bạn là chuyên gia phân tích dị ứng và tiêu chuẩn dinh dưỡng thực phẩm.
 Phân tích ghi chú người dùng sau: "$trimmedNote"
 
+Lưu ý phân biệt đúng chiều mong muốn:
+- Nếu người dùng muốn ăn nhiều hơn, tăng cường, bổ sung, cần tối thiểu hoặc thiếu một chất (vd: "nhiều đường", "tăng năng lượng", "thêm đạm", "bổ sung chất xơ"), đặt "direction" là "min" và "title" bắt đầu bằng "Tăng cường " hoặc "Bổ sung ".
+- Nếu người dùng muốn ăn ít, giảm, hạn chế, kiêng hoặc tránh (vd: "ít đường", "giảm muối", "hạn chế béo"), đặt "direction" là "max" và "title" bắt đầu bằng "Hạn chế ".
+
 Hãy trả về duy nhất chuỗi JSON hợp lệ (không kèm markdown ```) theo cấu trúc:
 {
   "allergens": [
     {
-      "key": "mã_dị_ứng_ngắn_gọn (vd: milk, peanut, orange, apple, shrimp, egg, seafood...)",
-      "title": "Tên chất dị ứng",
+      "key": "mã_dị_ứng_ngắn_gọn (vd: milk, peanut, soy, gluten, egg, shrimp, seafood...)",
+      "title": "Dị ứng <tên chất> (luôn bắt đầu bằng 'Dị ứng ', vd: 'Dị ứng đậu nành', 'Dị ứng sữa')",
       "quote": "từ trích dẫn nguyên văn trong ghi chú"
     }
   ],
   "nutrition": [
     {
-      "key": "mã_chỉ_số (vd: sugars, sodium, total_fat, protein_min, calories, fiber)",
-      "title": "Tên tiêu chí dinh dưỡng / mục tiêu",
+      "key": "mã_chỉ_số_cơ_bản (vd: sugars, sodium, total_fat, protein, calories, fiber)",
+      "direction": "max hoặc min",
+      "title": "Hạn chế <chỉ số> hoặc Tăng cường <chỉ số> đúng theo ý ghi chú",
       "limit": số_thực_ngưỡng_gợi_ý,
       "quote": "từ trích dẫn nguyên văn trong ghi chú"
     }
@@ -225,6 +230,148 @@ Nếu ghi chú không chứa tiêu chí ăn uống/dị ứng/dinh dưỡng nào
     );
   }
 
+  static String _canonicalAllergenKey(String rawKey) {
+    final k = rawKey.toLowerCase().trim();
+    const aliases = {
+      'soya': 'soy',
+      'soybean': 'soy',
+      'soybeans': 'soy',
+      'dau_nanh': 'soy',
+      'dairy': 'milk',
+      'lactose': 'milk',
+      'sua': 'milk',
+      'peanuts': 'peanut',
+      'groundnut': 'peanut',
+      'dau_phong': 'peanut',
+      'eggs': 'egg',
+      'wheat': 'gluten',
+      'prawns': 'shrimp',
+      'shellfish': 'seafood',
+      'tree_nut': 'tree_nuts',
+      'sesame_seed': 'sesame',
+    };
+    return aliases[k] ?? k;
+  }
+
+  static String _normalizeAllergenTitle(String key, String rawTitle) {
+    final mapped = ProfileLabels.allergenLabel(key);
+    final isKnownMapping = mapped != 'Dị ứng $key';
+    if (isKnownMapping) return mapped;
+
+    final trimmed = rawTitle.trim();
+    if (trimmed.isEmpty) return mapped;
+
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('dị ứng ') ||
+        lower.startsWith('không dùng ') ||
+        lower.startsWith('tránh ')) {
+      return trimmed;
+    }
+    final normalizedBody = trimmed[0].toLowerCase() + trimmed.substring(1);
+    return 'Dị ứng $normalizedBody';
+  }
+
+  static String _canonicalBaseNutritionKey(String rawKey) {
+    final stripped = ProfileLabels.baseNutritionKey(rawKey);
+    const aliases = {
+      'sugar': 'sugars',
+      'duong': 'sugars',
+      'salt': 'sodium',
+      'muoi': 'sodium',
+      'natri': 'sodium',
+      'fat': 'total_fat',
+      'lipid': 'total_fat',
+      'energy': 'calories',
+      'energy_kcal': 'calories',
+      'kcal': 'calories',
+      'calo': 'calories',
+      'carbohydrate': 'carbs',
+      'carb': 'carbs',
+      'saturated_fat': 'sat_fat',
+      'protein_min': 'protein',
+      'proteins': 'protein',
+      'dam': 'protein',
+    };
+    return aliases[stripped] ?? stripped;
+  }
+
+  static bool _resolveIsMinNutrition(
+    String rawKey,
+    String? rawDirection,
+    String rawTitle,
+    String quote,
+  ) {
+    final dir = rawDirection?.toLowerCase().trim();
+    if (dir == 'min' || dir == 'minimum' || dir == 'increase' || dir == 'high') {
+      return true;
+    }
+    if (dir == 'max' || dir == 'maximum' || dir == 'decrease' || dir == 'low') {
+      return false;
+    }
+    final combined = '${rawTitle.toLowerCase()} ${quote.toLowerCase()}';
+    if (combined.contains('tăng') ||
+        combined.contains('tang ') ||
+        combined.contains('bổ sung') ||
+        combined.contains('bo sung') ||
+        combined.contains('nhiều') ||
+        combined.contains('nhieu') ||
+        combined.contains('thêm') ||
+        combined.contains('tối thiểu') ||
+        combined.contains('cần cao')) {
+      return true;
+    }
+    if (combined.contains('hạn chế') ||
+        combined.contains('han che') ||
+        combined.contains('giảm') ||
+        combined.contains('giam') ||
+        combined.contains('ít') ||
+        combined.contains('it ') ||
+        combined.contains('tránh') ||
+        combined.contains('kiêng') ||
+        combined.contains('tối đa') ||
+        combined.contains('kiểm soát')) {
+      return false;
+    }
+    return ProfileLabels.isMinTarget(rawKey);
+  }
+
+  static String _buildNutritionStorageKey(String baseKey, bool isMin) {
+    const naturallyMin = {'protein', 'fiber', 'calcium', 'iron', 'vitamin_c'};
+    if (baseKey == 'protein') {
+      return isMin ? 'protein_min' : 'protein_max';
+    }
+    if (isMin) {
+      return naturallyMin.contains(baseKey) ? baseKey : '${baseKey}_min';
+    }
+    return naturallyMin.contains(baseKey) ? '${baseKey}_max' : baseKey;
+  }
+
+  static String _normalizeNutritionTitle(
+    String storageKey,
+    String rawTitle,
+    bool isMin,
+  ) {
+    final trimmed = rawTitle.trim();
+    if (trimmed.isNotEmpty) {
+      final lower = trimmed.toLowerCase();
+      final startsWithMin = lower.startsWith('bổ sung ') ||
+          lower.startsWith('tăng ') ||
+          lower.startsWith('nhiều ') ||
+          lower.startsWith('ăn nhiều ') ||
+          lower.startsWith('thêm ');
+      final startsWithMax = lower.startsWith('hạn chế ') ||
+          lower.startsWith('giảm ') ||
+          lower.startsWith('giới hạn ') ||
+          lower.startsWith('kiểm soát ') ||
+          lower.startsWith('tránh ') ||
+          lower.startsWith('ít ');
+      if (isMin && startsWithMin) return trimmed;
+      if (!isMin && startsWithMax) return trimmed;
+    }
+    final label = ProfileLabels.nutritionLabel(storageKey).toLowerCase();
+    return isMin ? 'Tăng cường $label' : 'Hạn chế $label';
+  }
+
   static List<ExtractedCriterion> _parseGeminiJson(String jsonText) {
     try {
       var clean = jsonText.trim();
@@ -246,14 +393,25 @@ Nếu ghi chú không chứa tiêu chí ăn uống/dị ứng/dinh dưỡng nào
         if (data['allergens'] is List) {
           for (final a in data['allergens']) {
             if (a is Map) {
-              final key = a['key']?.toString().toLowerCase().trim() ?? '';
-              final title = a['title']?.toString() ?? 'Dị ứng $key';
+              final rawKey = a['key']?.toString().toLowerCase().trim() ?? '';
+              final key = _canonicalAllergenKey(rawKey);
+              final rawTitle = a['title']?.toString() ?? '';
               final quote = a['quote']?.toString() ?? key;
               if (key.isNotEmpty) {
+                final title = _normalizeAllergenTitle(key, rawTitle);
+                final avoidTarget = title
+                    .replaceFirst(
+                      RegExp(
+                        r'^(dị ứng|không dùng|tránh)\s+',
+                        caseSensitive: false,
+                      ),
+                      '',
+                    )
+                    .trim();
                 list.add(ExtractedCriterion(
                   id: 'allergen_$key',
                   title: title,
-                  subtitle: 'Gợi ý từ Gemini AI · Tránh $title',
+                  subtitle: 'Cảnh báo dị ứng · Tránh $avoidTarget',
                   quote: quote,
                   type: 'allergen',
                   allergenKey: key,
@@ -266,18 +424,35 @@ Nếu ghi chú không chứa tiêu chí ăn uống/dị ứng/dinh dưỡng nào
         if (data['nutrition'] is List) {
           for (final n in data['nutrition']) {
             if (n is Map) {
-              final key = n['key']?.toString().toLowerCase().trim() ?? '';
-              final title = n['title']?.toString() ?? 'Chỉ số $key';
+              final rawKey = n['key']?.toString().toLowerCase().trim() ?? '';
+              final rawDirection = n['direction']?.toString();
+              final rawTitle = n['title']?.toString() ?? '';
               final limit = (n['limit'] as num?)?.toDouble() ?? 10.0;
-              final quote = n['quote']?.toString() ?? key;
-              if (key.isNotEmpty) {
+              final quote = n['quote']?.toString() ?? rawKey;
+              if (rawKey.isNotEmpty) {
+                final baseKey = _canonicalBaseNutritionKey(rawKey);
+                final isMin = _resolveIsMinNutrition(
+                  rawKey,
+                  rawDirection,
+                  rawTitle,
+                  quote,
+                );
+                final storageKey = _buildNutritionStorageKey(baseKey, isMin);
+                final title = _normalizeNutritionTitle(
+                  storageKey,
+                  rawTitle,
+                  isMin,
+                );
+                final op = isMin ? '≥' : '≤';
+                final unit = ProfileLabels.nutritionUnit(storageKey);
                 list.add(ExtractedCriterion(
-                  id: 'nutrition_$key',
+                  id: 'nutrition_$storageKey',
                   title: title,
-                  subtitle: 'Mức Gemini AI gợi ý: ≤ $limit',
+                  subtitle:
+                      'Mức AI gợi ý: $op ${ProfileLabels.formatNumber(limit)} $unit',
                   quote: quote,
                   type: 'nutrition',
-                  nutritionKey: key,
+                  nutritionKey: storageKey,
                   targetValue: limit,
                 ));
               }

@@ -28,20 +28,28 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 	@override
 	void initState() {
 		super.initState();
-		_criteria = AiNoteParser.parse(widget.noteText);
-		if (widget.aiConsent && AiService.activeApiKey.isNotEmpty) {
+		final shouldUseCloud = widget.aiConsent && AiService.activeApiKey.isNotEmpty;
+		if (shouldUseCloud) {
+			_criteria = [];
+			_isAnalyzing = true;
+			_providerName = 'Đang phân tích qua AI...';
 			_runCloudAnalysis();
+		} else {
+			_criteria = AiNoteParser.parse(widget.noteText);
 		}
 	}
 
 	Future<void> _runCloudAnalysis() async {
-		setState(() => _isAnalyzing = true);
+		setState(() {
+			_isAnalyzing = true;
+			_criteria = [];
+		});
 		try {
 			final res = await AiService.analyzeNote(
 				widget.noteText,
 				aiConsent: widget.aiConsent,
 			);
-			if (mounted && res.criteria.isNotEmpty) {
+			if (mounted) {
 				setState(() {
 					_criteria = res.criteria;
 					_isFromCloud = res.isFromCloudAi;
@@ -316,7 +324,31 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 						),
 						child: Padding(
 							padding: const EdgeInsets.all(16),
-							child: _criteria.isEmpty
+							child: _isAnalyzing
+									? const Center(
+											child: Padding(
+												padding: EdgeInsets.all(20),
+												child: Column(
+													mainAxisSize: MainAxisSize.min,
+													children: [
+														SizedBox(
+															width: 24,
+															height: 24,
+															child: CircularProgressIndicator(
+																strokeWidth: 2.5,
+																color: primaryGreen,
+															),
+														),
+														SizedBox(height: 10),
+														Text(
+															'Đang phân tích ghi chú bằng Gemini AI...',
+															style: TextStyle(color: subText, fontSize: 13),
+														),
+													],
+												),
+											),
+										)
+									: _criteria.isEmpty
 									? const Center(
 											child: Padding(
 												padding: EdgeInsets.all(16),
@@ -338,6 +370,7 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 													title: item.title,
 													subtitle: item.subtitle,
 													quote: '“${item.quote}”',
+													type: item.type,
 													value: item.isSelected,
 													onChanged: (v) {
 														setState(() {
@@ -447,7 +480,9 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 
 					// Bottom Action Button
 					FilledButton.icon(
-						onPressed: () {
+						onPressed: _isAnalyzing
+								? null
+								: () {
 							final selectedItems = _criteria.where((c) => c.isSelected).toList();
 							final selectedAllergens = selectedItems
 									.where((c) => c.type == 'allergen' && c.allergenKey != null)
@@ -482,7 +517,9 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 						},
 						icon: const Icon(Icons.check),
 						label: Text(
-							'Xác nhận áp dụng $selectedCount mục đã chọn',
+							_isAnalyzing
+									? 'Đang phân tích ghi chú...'
+									: 'Xác nhận áp dụng $selectedCount mục đã chọn',
 							style: const TextStyle(fontWeight: FontWeight.bold),
 						),
 						style: FilledButton.styleFrom(
@@ -509,9 +546,27 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 		required String title,
 		required String subtitle,
 		required String quote,
+		required String type,
 		required bool value,
 		required ValueChanged<bool?> onChanged,
 	}) {
+		final String typeLabel;
+		final Color badgeBg;
+		final Color badgeFg;
+		if (type == 'allergen') {
+			typeLabel = 'Dị ứng';
+			badgeBg = const Color(0xFFFCEAE6);
+			badgeFg = const Color(0xFFB23A2B);
+		} else if (type == 'nutrition') {
+			typeLabel = 'Dinh dưỡng';
+			badgeBg = const Color(0xFFEAF0F6);
+			badgeFg = const Color(0xFF385570);
+		} else {
+			typeLabel = 'Chế độ ăn';
+			badgeBg = const Color(0xFFE4F1E5);
+			badgeFg = primaryGreen;
+		}
+
 		return Row(
 			crossAxisAlignment: CrossAxisAlignment.start,
 			children: [
@@ -530,14 +585,37 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 					child: Column(
 						crossAxisAlignment: CrossAxisAlignment.start,
 						children: [
-							Text(
-								title,
-								style: const TextStyle(
-									fontWeight: FontWeight.bold,
-									fontSize: 14,
-									color: inkText,
-								),
+							Wrap(
+								spacing: 8,
+								runSpacing: 4,
+								crossAxisAlignment: WrapCrossAlignment.center,
+								children: [
+									Text(
+										title,
+										style: const TextStyle(
+											fontWeight: FontWeight.bold,
+											fontSize: 14,
+											color: inkText,
+										),
+									),
+									Container(
+										padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+										decoration: BoxDecoration(
+											color: badgeBg,
+											borderRadius: BorderRadius.circular(10),
+										),
+										child: Text(
+											typeLabel,
+											style: TextStyle(
+												fontSize: 10.5,
+												fontWeight: FontWeight.bold,
+												color: badgeFg,
+											),
+										),
+									),
+								],
 							),
+							const SizedBox(height: 2),
 							Text(subtitle, style: const TextStyle(fontSize: 11, color: subText)),
 							const SizedBox(height: 4),
 							Row(

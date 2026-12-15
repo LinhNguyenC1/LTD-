@@ -353,27 +353,99 @@ class AiNoteParser {
 			final kws = def['keywords'] as List<String>;
 			bool matched = false;
 			String matchedKw = '';
+			int matchedIdx = -1;
 			for (final kw in kws) {
 				final normKw = _normalize(kw);
 				if (_containsWord(norm, normKw)) {
 					matched = true;
 					matchedKw = kw;
+					matchedIdx = norm.indexOf(normKw);
 					break;
 				}
 			}
 			if (matched) {
+				final defKey = def['key'] as String;
+				final defaultPrefix = def['prefix'] as String;
+				final defaultIsMin = defaultPrefix == '≥';
+				final winStart = matchedIdx > 25 ? matchedIdx - 25 : 0;
+				final winEnd = (matchedIdx + matchedKw.length + 25 < norm.length)
+						? matchedIdx + matchedKw.length + 25
+						: norm.length;
+				final window = matchedIdx >= 0 ? norm.substring(winStart, winEnd) : norm;
+
+				const increaseCues = [
+					'nhieu',
+					'tang',
+					'bo sung',
+					'them',
+					'giau',
+					'cao',
+					'an nhieu',
+					'can nhieu',
+				];
+				const decreaseCues = [
+					'it',
+					'giam',
+					'han che',
+					'tranh',
+					'khong',
+					'kiem soat',
+					'kieng',
+					'thap',
+					'tieu duong',
+					'huyet ap',
+					'mo mau',
+					'giam can',
+					'beo phi',
+				];
+				final hasIncreaseCue =
+						increaseCues.any((c) => _containsWord(window, c));
+				final hasDecreaseCue =
+						decreaseCues.any((c) => _containsWord(window, c));
+
+				bool isMin = defaultIsMin;
+				if (hasIncreaseCue && !hasDecreaseCue) {
+					isMin = true;
+				} else if (hasDecreaseCue && !hasIncreaseCue) {
+					isMin = false;
+				}
+
+				final String targetKey;
+				String targetTitle = def['title'] as String;
+				if (isMin == defaultIsMin) {
+					targetKey = defKey;
+				} else if (isMin) {
+					final base = defKey == 'protein_min' ? 'protein' : defKey;
+					targetKey = '${base}_min';
+					const minTitles = {
+						'sugars': 'Tăng cường đường',
+						'sodium': 'Bổ sung muối / Natri',
+						'total_fat': 'Tăng cường chất béo',
+						'calories': 'Tăng cường Calo / Năng lượng',
+					};
+					targetTitle = minTitles[defKey] ?? 'Tăng cường $targetTitle';
+				} else {
+					final base = defKey == 'protein_min' ? 'protein' : defKey;
+					targetKey = '${base}_max';
+					const maxTitles = {
+						'protein_min': 'Hạn chế chất đạm',
+						'fiber': 'Hạn chế chất xơ',
+					};
+					targetTitle = maxTitles[defKey] ?? 'Hạn chế $targetTitle';
+				}
+
 				final defaultVal = def['default'] as double;
 				final parsedVal = _extractNumberNear(trimmed, matchedKw) ?? defaultVal;
 				final unit = def['unit'] as String;
-				final prefix = def['prefix'] as String;
+				final prefix = isMin ? '≥' : '≤';
 
 				list.add(ExtractedCriterion(
-					id: 'nutrition_${def['key']}',
-					title: def['title'] as String,
+					id: 'nutrition_$targetKey',
+					title: targetTitle,
 					subtitle: 'Mức AI gợi ý: $prefix $parsedVal $unit',
 					quote: _extractSnippet(trimmed, [matchedKw, ...kws]),
 					type: 'nutrition',
-					nutritionKey: def['key'] as String,
+					nutritionKey: targetKey,
 					targetValue: parsedVal,
 				));
 			}

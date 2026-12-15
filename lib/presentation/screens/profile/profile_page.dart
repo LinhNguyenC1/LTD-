@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../../business_logic/viewmodels/auth_viewmodel.dart';
 import '../../../business_logic/viewmodels/profile_viewmodel.dart';
 import '../../../core/services/ai_service.dart';
+import '../../../core/utils/profile_labels.dart';
 import '../../../core/validators/form_validator.dart';
 import '../auth/login_page.dart';
 import 'ai_analysis_page.dart';
@@ -158,7 +159,10 @@ class _ProfilePageState extends State<ProfilePage> {
 				if(!_nutritionLabels.containsKey(entry.key)) {
 					final found = _allNutritionSuggestions.firstWhere(
 						(s) => s['key'] == entry.key,
-						orElse: () => {'key': entry.key, 'name': entry.key},
+						orElse: () => {
+							'key': entry.key,
+							'name': ProfileLabels.profileNutritionFieldLabel(entry.key),
+						},
 					);
 					_nutritionLabels[entry.key] = found['name']!;
 				}
@@ -1135,8 +1139,21 @@ class _ProfilePageState extends State<ProfilePage> {
 									final title = item['title']?.toString() ?? key;
 									final val = (item['value'] as num?)?.toDouble() ?? 0.0;
 									if (key.isNotEmpty) {
+										final opposite = ProfileLabels.oppositeNutritionKey(key);
+										_selectedNutrition.remove(opposite);
+										if (!_allNutritionSuggestions.any((s) => s['key'] == opposite)) {
+											_nutritionLabels.remove(opposite);
+										}
 										_selectedNutrition.add(key);
-										_nutritionLabels[key] = title;
+										final preset = _allNutritionSuggestions.firstWhere(
+											(s) => s['key'] == key,
+											orElse: () => const <String, String>{},
+										);
+										_nutritionLabels[key] = preset['name'] ??
+												ProfileLabels.profileNutritionFieldLabel(
+													key,
+													fallbackTitle: title,
+												);
 										final c = _nutritionControllers.putIfAbsent(key, () => TextEditingController());
 										c.text = val > 0 ? val.toString() : '';
 										count++;
@@ -1152,7 +1169,10 @@ class _ProfilePageState extends State<ProfilePage> {
 								if(!_nutritionLabels.containsKey(key)) {
 									final found = _allNutritionSuggestions.firstWhere(
 										(s) => s['key'] == key,
-										orElse: () => {'key': key, 'name': key},
+										orElse: () => {
+											'key': key,
+											'name': ProfileLabels.profileNutritionFieldLabel(key),
+										},
 									);
 									_nutritionLabels[key] = found['name']!;
 								}

@@ -80,20 +80,39 @@ class NutritionEvaluator {
 
     targets.forEach((nutrient, limit) {
       if (!limit.isFinite || limit < 0) return;
-      final actualVal = _resolveActualValue(nutrient, actualData);
+      final cleanKey = nutrient.trim().toLowerCase();
+      final bool isMin;
+      final String baseKey;
+      if (cleanKey == 'protein_min') {
+        isMin = true;
+        baseKey = 'protein_min';
+      } else if (cleanKey.endsWith('_min')) {
+        isMin = true;
+        baseKey = cleanKey.substring(0, cleanKey.length - 4);
+      } else if (cleanKey.endsWith('_max')) {
+        isMin = false;
+        baseKey = cleanKey.substring(0, cleanKey.length - 4);
+      } else {
+        isMin = minTargetKeys.contains(cleanKey);
+        baseKey = cleanKey;
+      }
+
+      final lookupKey = (baseKey == 'protein') ? 'protein' : baseKey;
+      final actualVal = _resolveActualValue(lookupKey, actualData);
       if (actualVal == null) return;
 
-      final unit = _unitFor(nutrient);
-      if (minTargetKeys.contains(nutrient)) {
+      final displayKey = baseKey == 'protein_min' ? nutrient : baseKey;
+      final unit = _unitFor(lookupKey);
+      if (isMin) {
         if (actualVal.toDouble() < limit) {
           violations.add(
-            'Lượng $nutrient ($actualVal$unit) chưa đạt mức tối thiểu ($limit$unit)',
+            'Lượng $displayKey ($actualVal$unit) chưa đạt mức tối thiểu ($limit$unit)',
           );
         }
       } else {
         if (actualVal.toDouble() > limit) {
           violations.add(
-            'Lượng $nutrient ($actualVal$unit) vượt ngưỡng cho phép ($limit$unit)',
+            'Lượng $displayKey ($actualVal$unit) vượt ngưỡng cho phép ($limit$unit)',
           );
         }
       }

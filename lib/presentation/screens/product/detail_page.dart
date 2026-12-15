@@ -60,8 +60,10 @@ class DetailPage extends StatelessWidget {
 
     final sugarVal = ProfileLabels.parseMetricNumber(food.sugar);
     final saltVal = ProfileLabels.parseMetricNumber(food.salt);
-    final sugarLimit = targets['sugars'];
-    final saltLimit = targets['sodium'];
+    final double? sugarMax = targets['sugars'];
+    final double? sugarMin = targets['sugars_min'];
+    final double? saltMax = targets['sodium'];
+    final double? saltMin = targets['sodium_min'];
 
     final List<String> pros = [];
     final List<String> risks = [];
@@ -80,10 +82,21 @@ class DetailPage extends StatelessWidget {
     }
 
     if (sugarVal != null) {
-      if (sugarLimit != null && sugarVal > sugarLimit) {
+      if (sugarMin != null) {
+        if (sugarVal < sugarMin) {
+          score -= 15;
+          risks.add(
+            'Đường ${food.sugar} chưa đạt mức ≥ ${ProfileLabels.formatNumber(sugarMin)} g',
+          );
+        } else {
+          pros.add(
+            'Đường ${food.sugar}/100 g đạt mục tiêu ≥ ${ProfileLabels.formatNumber(sugarMin)} g',
+          );
+        }
+      } else if (sugarMax != null && sugarVal > sugarMax) {
         score -= 15;
         risks.add(
-          'Đường ${food.sugar} vượt ngưỡng ≤ ${ProfileLabels.formatNumber(sugarLimit)} g',
+          'Đường ${food.sugar} vượt ngưỡng ≤ ${ProfileLabels.formatNumber(sugarMax)} g',
         );
       } else {
         pros.add('Đường ${food.sugar}/100 g trong ngưỡng');
@@ -91,10 +104,21 @@ class DetailPage extends StatelessWidget {
     }
 
     if (saltVal != null) {
-      if (saltLimit != null && saltVal > saltLimit) {
+      if (saltMin != null) {
+        if (saltVal < saltMin) {
+          score -= 15;
+          risks.add(
+            'Muối ${food.salt} chưa đạt mức ≥ ${ProfileLabels.formatNumber(saltMin)} g',
+          );
+        } else {
+          pros.add(
+            'Muối ${food.salt}/100 g đạt mục tiêu ≥ ${ProfileLabels.formatNumber(saltMin)} g',
+          );
+        }
+      } else if (saltMax != null && saltVal > saltMax) {
         score -= 15;
         risks.add(
-          'Muối ${food.salt} vượt ngưỡng ≤ ${ProfileLabels.formatNumber(saltLimit)} g',
+          'Muối ${food.salt} vượt ngưỡng ≤ ${ProfileLabels.formatNumber(saltMax)} g',
         );
       } else {
         pros.add('Muối ${food.salt}/100 g hợp lý');
