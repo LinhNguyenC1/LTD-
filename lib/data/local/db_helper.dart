@@ -34,7 +34,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onConfigure: _onConfigure,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
@@ -81,6 +81,57 @@ class DatabaseHelper {
       await db.execute(
         'CREATE UNIQUE INDEX IF NOT EXISTS idx_user_profile_user_id ON user_profile(user_id)',
       );
+    }
+
+    if (oldVersion < 5 && newVersion >= 5) {
+      Future<bool> tableExists(String name) async {
+        final rows = await db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
+          [name],
+        );
+        return rows.isNotEmpty;
+      }
+
+      if (await tableExists('cached_product')) {
+        final productCols = await db.rawQuery('PRAGMA table_info(cached_product)');
+        final colNames =
+            productCols.map((c) => c['name'] as String).toSet();
+        if (!colNames.contains('nova_group')) {
+          await db.execute(
+            'ALTER TABLE cached_product ADD COLUMN nova_group TEXT',
+          );
+        }
+        if (!colNames.contains('ecoscore_grade')) {
+          await db.execute(
+            'ALTER TABLE cached_product ADD COLUMN ecoscore_grade TEXT',
+          );
+        }
+        if (!colNames.contains('allergens_tags')) {
+          await db.execute(
+            'ALTER TABLE cached_product ADD COLUMN allergens_tags TEXT',
+          );
+        }
+      }
+
+      if (await tableExists('scan_history')) {
+        final historyCols = await db.rawQuery('PRAGMA table_info(scan_history)');
+        final colNames =
+            historyCols.map((c) => c['name'] as String).toSet();
+        if (!colNames.contains('user_id')) {
+          await db.execute(
+            'ALTER TABLE scan_history ADD COLUMN user_id INTEGER',
+          );
+        }
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_history_user ON scan_history(user_id)',
+        );
+      }
+
+      if (await tableExists('user_allergen')) {
+        await db.execute(
+          "UPDATE user_allergen SET allergen_code = 'peanut' WHERE allergen_code = 'peanuts'",
+        );
+      }
     }
   }
 
@@ -135,6 +186,9 @@ class DatabaseHelper {
         ingredients_text TEXT,
         serving_size TEXT,
         nutriscore_grade TEXT,
+        nova_group TEXT,
+        ecoscore_grade TEXT,
+        allergens_tags TEXT,
         is_incomplete INTEGER NOT NULL DEFAULT 0,
         missing_fields TEXT,
         cached_at TEXT NOT NULL
@@ -153,10 +207,12 @@ class DatabaseHelper {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS scan_history (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER,
         product_id INTEGER NOT NULL,
         evaluation_status TEXT NOT NULL,
         violation_reasons TEXT,
         scanned_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
         FOREIGN KEY (product_id) REFERENCES cached_product (id) ON DELETE CASCADE
       )
     ''');
@@ -169,6 +225,9 @@ class DatabaseHelper {
     );
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_history_scanned_at ON scan_history(scanned_at DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_history_user ON scan_history(user_id)',
     );
 
     await _seedSampleData(db);
@@ -192,7 +251,7 @@ class DatabaseHelper {
     });
     await db.insert('user_allergen', {
       'profile_id': guestProfileId,
-      'allergen_code': 'peanuts',
+      'allergen_code': 'peanut',
     });
 
     final productId1 = await db.insert('cached_product', {
@@ -203,6 +262,9 @@ class DatabaseHelper {
           'Yến mạch 45%, bột mì, đường, dầu cọ, bột sữa 8%, cacao 4%, lecithin đậu nành, muối',
       'serving_size': '100g',
       'nutriscore_grade': 'c',
+      'nova_group': '4',
+      'ecoscore_grade': 'b',
+      'allergens_tags': jsonEncode(['en:milk', 'en:gluten', 'en:soybeans']),
       'is_incomplete': 0,
       'cached_at': now,
     });
@@ -236,6 +298,9 @@ class DatabaseHelper {
           'Yến mạch nguyên cám 70%, hạt bí, mật ong rừng, dầu hướng dương, muối biển',
       'serving_size': '100g',
       'nutriscore_grade': 'b',
+      'nova_group': '3',
+      'ecoscore_grade': 'a',
+      'allergens_tags': jsonEncode(['en:gluten']),
       'is_incomplete': 0,
       'cached_at': now,
     });

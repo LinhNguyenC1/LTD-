@@ -18,7 +18,7 @@ Future<Database> createInMemoryTestDatabase({bool seedData = true}) async {
   setupTestDatabaseFactory();
   final db = await openDatabase(
     inMemoryDatabasePath,
-    version: 4,
+    version: 5,
     onConfigure: (db) async {
       await db.execute('PRAGMA foreign_keys = ON');
     },
@@ -73,6 +73,9 @@ Future<Database> createInMemoryTestDatabase({bool seedData = true}) async {
           ingredients_text TEXT,
           serving_size TEXT,
           nutriscore_grade TEXT,
+          nova_group TEXT,
+          ecoscore_grade TEXT,
+          allergens_tags TEXT,
           is_incomplete INTEGER NOT NULL DEFAULT 0,
           missing_fields TEXT,
           cached_at TEXT NOT NULL
@@ -91,10 +94,12 @@ Future<Database> createInMemoryTestDatabase({bool seedData = true}) async {
       await db.execute('''
         CREATE TABLE IF NOT EXISTS scan_history (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER,
           product_id INTEGER NOT NULL,
           evaluation_status TEXT NOT NULL,
           violation_reasons TEXT,
           scanned_at TEXT NOT NULL,
+          FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
           FOREIGN KEY (product_id) REFERENCES cached_product (id) ON DELETE CASCADE
         )
       ''');
@@ -107,6 +112,9 @@ Future<Database> createInMemoryTestDatabase({bool seedData = true}) async {
       );
       await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_history_scanned_at ON scan_history(scanned_at DESC)',
+      );
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_history_user ON scan_history(user_id)',
       );
 
       if (seedData) {
@@ -126,7 +134,7 @@ Future<Database> createInMemoryTestDatabase({bool seedData = true}) async {
         });
         await db.insert('user_allergen', {
           'profile_id': guestProfileId,
-          'allergen_code': 'peanuts',
+          'allergen_code': 'peanut',
         });
 
         final productId1 = await db.insert('cached_product', {
@@ -137,6 +145,9 @@ Future<Database> createInMemoryTestDatabase({bool seedData = true}) async {
               'Yến mạch 45%, bột mì, đường, dầu cọ, bột sữa 8%, cacao 4%, lecithin đậu nành, muối',
           'serving_size': '100g',
           'nutriscore_grade': 'c',
+          'nova_group': '4',
+          'ecoscore_grade': 'b',
+          'allergens_tags': jsonEncode(['en:milk', 'en:gluten', 'en:soybeans']),
           'is_incomplete': 0,
           'cached_at': now,
         });
@@ -170,6 +181,9 @@ Future<Database> createInMemoryTestDatabase({bool seedData = true}) async {
               'Yến mạch nguyên cám 70%, hạt bí, mật ong rừng, dầu hướng dương, muối biển',
           'serving_size': '100g',
           'nutriscore_grade': 'b',
+          'nova_group': '3',
+          'ecoscore_grade': 'a',
+          'allergens_tags': jsonEncode(['en:gluten']),
           'is_incomplete': 0,
           'cached_at': now,
         });

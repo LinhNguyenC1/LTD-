@@ -9,6 +9,9 @@ class CachedProduct {
   final String? ingredientsText;
   final String? servingSize;
   final String? nutriscoreGrade;
+  final String? novaGroup;
+  final String? ecoscoreGrade;
+  final List<String> allergensTags;
   final bool isIncomplete;
   final List<String> missingFields;
   final String cachedAt;
@@ -22,6 +25,9 @@ class CachedProduct {
     this.ingredientsText,
     this.servingSize,
     this.nutriscoreGrade,
+    this.novaGroup,
+    this.ecoscoreGrade,
+    this.allergensTags = const [],
     this.isIncomplete = false,
     this.missingFields = const [],
     required this.cachedAt,
@@ -37,19 +43,31 @@ class CachedProduct {
       'ingredients_text': ingredientsText,
       'serving_size': servingSize,
       'nutriscore_grade': nutriscoreGrade,
+      'nova_group': novaGroup,
+      'ecoscore_grade': ecoscoreGrade,
+      'allergens_tags': jsonEncode(allergensTags),
       'is_incomplete': isIncomplete ? 1 : 0,
       'missing_fields': jsonEncode(missingFields),
       'cached_at': cachedAt,
     };
   }
 
-  factory CachedProduct.fromMap(Map<String, dynamic> map) {
-    List<String> parsedMissing = [];
-    if (map['missing_fields'] != null &&
-        (map['missing_fields'] as String).isNotEmpty) {
-      parsedMissing =
-          List<String>.from(jsonDecode(map['missing_fields'] as String));
+  static List<String> _decodeStringList(dynamic raw) {
+    if (raw is String && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          return decoded.map((e) => e.toString()).toList();
+        }
+      } catch (_) {}
     }
+    return [];
+  }
+
+  factory CachedProduct.fromMap(Map<String, dynamic> map) {
+    final parsedMissing = _decodeStringList(map['missing_fields']);
+    final parsedAllergens = _decodeStringList(map['allergens_tags']);
+    final rawNova = map['nova_group']?.toString().trim();
 
     return CachedProduct(
       id: map['id'] as int?,
@@ -60,6 +78,9 @@ class CachedProduct {
       ingredientsText: map['ingredients_text'] as String?,
       servingSize: map['serving_size'] as String?,
       nutriscoreGrade: map['nutriscore_grade'] as String?,
+      novaGroup: (rawNova != null && rawNova.isNotEmpty) ? rawNova : null,
+      ecoscoreGrade: map['ecoscore_grade'] as String?,
+      allergensTags: parsedAllergens,
       isIncomplete: (map['is_incomplete'] as int? ?? 0) == 1,
       missingFields: parsedMissing,
       cachedAt: map['cached_at'] as String,
@@ -75,6 +96,9 @@ class CachedProduct {
     String? ingredientsText,
     String? servingSize,
     String? nutriscoreGrade,
+    String? novaGroup,
+    String? ecoscoreGrade,
+    List<String>? allergensTags,
     bool? isIncomplete,
     List<String>? missingFields,
     String? cachedAt,
@@ -88,6 +112,9 @@ class CachedProduct {
       ingredientsText: ingredientsText ?? this.ingredientsText,
       servingSize: servingSize ?? this.servingSize,
       nutriscoreGrade: nutriscoreGrade ?? this.nutriscoreGrade,
+      novaGroup: novaGroup ?? this.novaGroup,
+      ecoscoreGrade: ecoscoreGrade ?? this.ecoscoreGrade,
+      allergensTags: allergensTags ?? this.allergensTags,
       isIncomplete: isIncomplete ?? this.isIncomplete,
       missingFields: missingFields ?? this.missingFields,
       cachedAt: cachedAt ?? this.cachedAt,

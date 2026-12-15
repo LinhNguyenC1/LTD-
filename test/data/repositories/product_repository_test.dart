@@ -156,5 +156,29 @@ void main() {
       expect(fetchedNut!.nutritionData['protein'], 12.0);
       expect(fetchedNut.nutritionData['sugars'], 6.5);
     });
+
+    test('persists and retrieves novaGroup, ecoscoreGrade, and allergensTags',
+        () async {
+      final now = DateTime.now().toIso8601String();
+      final product = CachedProduct(
+        barcode: '8939991112223',
+        productName: 'Sữa hạt óc chó',
+        brand: 'NutriSeed',
+        novaGroup: '3',
+        ecoscoreGrade: 'a',
+        allergensTags: const ['en:nuts', 'en:soybeans'],
+        cachedAt: now,
+      );
+
+      final id = await productRepository.saveProduct(product);
+      expect(id, greaterThan(0));
+
+      final retrieved =
+          await productRepository.getProductByBarcode('8939991112223');
+      expect(retrieved, isNotNull);
+      expect(retrieved!.novaGroup, '3');
+      expect(retrieved.ecoscoreGrade, 'a');
+      expect(retrieved.allergensTags, ['en:nuts', 'en:soybeans']);
+    });
   });
 }

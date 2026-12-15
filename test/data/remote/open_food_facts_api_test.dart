@@ -245,5 +245,79 @@ void main() {
       expect(data['sugars'], 15.5);
       expect(data['fat'], 8.2);
     });
+
+    test('parses nova_group, ecoscore_grade, allergens_tags and extended nutrients',
+        () async {
+      final mockClient = MockClient((request) async {
+        expect(request.url.queryParameters['fields'], ApiConstants.defaultFields);
+        final body = jsonEncode({
+          'status': 1,
+          'product': {
+            'product_name': 'Ngũ cốc dinh dưỡng',
+            'brands': 'HealthyCo',
+            'ingredients_text': 'Yến mạch, sữa, đậu phộng',
+            'nova_group': 4,
+            'ecoscore_grade': 'B',
+            'allergens_tags': ['en:milk', 'EN:PEANUTS', '  '],
+            'nutriments': {
+              'carbohydrates_100g': 62.5,
+              'fiber_100g': 7.5,
+              'trans-fat_100g': 0.1,
+              'cholesterol_100g': 12.0,
+              'calcium_100g': 120.0,
+              'iron_100g': 3.5,
+              'potassium_100g': 300.0,
+              'vitamin-c_100g': 15.0,
+            },
+          },
+        });
+        return http.Response(body, 200,
+            headers: {'content-type': 'application/json'});
+      });
+
+      final api = OpenFoodFactsApi(client: mockClient);
+      final response = await api.fetchProduct('8935556667778');
+
+      expect(response.isSuccess, isTrue);
+      final product = response.product!;
+      expect(product.novaGroup, '4');
+      expect(product.ecoscoreGrade, 'b');
+      expect(product.allergensTags, ['en:milk', 'en:peanuts']);
+
+      final data = response.nutrition!.nutritionData;
+      expect(data['carbohydrate'], 62.5);
+      expect(data['fiber'], 7.5);
+      expect(data['trans_fat'], 0.1);
+      expect(data['cholesterol'], 12.0);
+      expect(data['calcium'], 120.0);
+      expect(data['iron'], 3.5);
+      expect(data['potassium'], 300.0);
+      expect(data['vitamin_c'], 15.0);
+    });
+
+    test('treats unknown or not-applicable ecoscore_grade as null', () async {
+      for (final grade in ['unknown', 'not-applicable', '']) {
+        final mockClient = MockClient((request) async {
+          final body = jsonEncode({
+            'status': 1,
+            'product': {
+              'product_name': 'Eco Null Product',
+              'ingredients_text': 'Nước',
+              'nova_group': '3',
+              'ecoscore_grade': grade,
+              'nutriments': {'sugars': 0},
+            },
+          });
+          return http.Response(body, 200,
+              headers: {'content-type': 'application/json'});
+        });
+
+        final api = OpenFoodFactsApi(client: mockClient);
+        final response = await api.fetchProduct('8935556667779');
+        expect(response.isSuccess, isTrue);
+        expect(response.product!.novaGroup, '3');
+        expect(response.product!.ecoscoreGrade, isNull);
+      }
+    });
   });
 }

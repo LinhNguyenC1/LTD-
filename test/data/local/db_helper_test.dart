@@ -172,11 +172,18 @@ void main() {
           'idx_product_barcode',
           'idx_history_product',
           'idx_history_scanned_at',
+          'idx_history_user',
         ]),
       );
     });
 
     test('seed data exists and is populated correctly', () async {
+      final allergens = await db.query('user_allergen');
+      final allergenCodes =
+          allergens.map((row) => row['allergen_code'] as String).toSet();
+      expect(allergenCodes, containsAll(['milk', 'peanut']));
+      expect(allergenCodes, isNot(contains('peanuts')));
+
       final p1 = await db.query(
         'cached_product',
         where: 'barcode = ?',
@@ -184,6 +191,12 @@ void main() {
       );
       expect(p1.length, 1);
       expect(p1.first['product_name'], 'Bánh yến mạch cacao');
+      expect(p1.first['nova_group'], '4');
+      expect(p1.first['ecoscore_grade'], 'b');
+      expect(
+        jsonDecode(p1.first['allergens_tags'] as String),
+        containsAll(['en:milk', 'en:gluten', 'en:soybeans']),
+      );
 
       final p2 = await db.query(
         'cached_product',
@@ -192,6 +205,8 @@ void main() {
       );
       expect(p2.length, 1);
       expect(p2.first['product_name'], 'Bánh yến mạch nguyên bản');
+      expect(p2.first['nova_group'], '3');
+      expect(p2.first['ecoscore_grade'], 'a');
 
       final nut1 = await db.query(
         'product_nutrition',
@@ -278,6 +293,124 @@ void main() {
       );
 
       await v3Db.close();
+    });
+
+    test('v4 to v5 upgrade adds product/history columns and normalizes peanuts',
+        () async {
+      final v4Db = await openDatabase(
+        inMemoryDatabasePath,
+        version: 4,
+        singleInstance: false,
+        onCreate: (db, version) async {
+          await db.execute('''
+            CREATE TABLE users (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              username TEXT UNIQUE NOT NULL,
+              email TEXT UNIQUE NOT NULL,
+              password_hash TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE user_profile (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              user_id INTEGER UNIQUE,
+              is_guest INTEGER NOT NULL DEFAULT 0,
+              name TEXT NOT NULL,
+              nutrition_targets TEXT,
+              updated_at TEXT NOT NULL
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE user_allergen (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              profile_id INTEGER NOT NULL,
+              allergen_code TEXT NOT NULL
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE cached_product (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              barcode TEXT,
+              product_name TEXT NOT NULL,
+              brand TEXT,
+              image_url TEXT,
+              ingredients_text TEXT,
+              serving_size TEXT,
+              nutriscore_grade TEXT,
+              is_incomplete INTEGER NOT NULL DEFAULT 0,
+              missing_fields TEXT,
+              cached_at TEXT NOT NULL
+            )
+          ''');
+          await db.execute('''
+            CREATE TABLE scan_history (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              product_id INTEGER NOT NULL,
+              evaluation_status TEXT NOT NULL,
+              violation_reasons TEXT,
+              scanned_at TEXT NOT NULL
+            )
+          ''');
+        },
+      );
+
+      final now = DateTime.now().toIso8601String();
+      final pId = await v4Db.insert('user_profile', {
+        'is_guest': 1,
+        'name': 'Linh',
+        'nutrition_targets': jsonEncode({'sugars': 10.0}),
+        'updated_at': now,
+      });
+      await v4Db.insert('user_allergen', {
+        'profile_id': pId,
+        'allergen_code': 'peanuts',
+      });
+      final prodId = await v4Db.insert('cached_product', {
+        'barcode': '8930000000001',
+        'product_name': 'Existing Product',
+        'cached_at': now,
+      });
+      await v4Db.insert('scan_history', {
+        'product_id': prodId,
+        'evaluation_status': 'SAFE',
+        'scanned_at': now,
+      });
+
+      await DatabaseHelper.instance.upgradeForTest(v4Db, 4, 5);
+
+      final prodCols = (await v4Db.rawQuery('PRAGMA table_info(cached_product)'))
+          .map((c) => c['name'] as String)
+          .toSet();
+      expect(
+        prodCols,
+        containsAll(['nova_group', 'ecoscore_grade', 'allergens_tags']),
+      );
+
+      final histCols = (await v4Db.rawQuery('PRAGMA table_info(scan_history)'))
+          .map((c) => c['name'] as String)
+          .toSet();
+      expect(histCols, contains('user_id'));
+
+      final indexes = (await v4Db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='index'",
+      ))
+          .map((r) => r['name'] as String)
+          .toSet();
+      expect(indexes, contains('idx_history_user'));
+
+      final products = await v4Db.query('cached_product');
+      expect(products.length, 1);
+      expect(products.first['product_name'], 'Existing Product');
+
+      final history = await v4Db.query('scan_history');
+      expect(history.length, 1);
+      expect(history.first['user_id'], isNull);
+
+      final allergens = await v4Db.query('user_allergen');
+      expect(allergens.single['allergen_code'], 'peanut');
+
+      await v4Db.close();
     });
   });
 }

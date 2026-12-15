@@ -135,6 +135,28 @@ class OpenFoodFactsApi {
       final servingSize = productMap['serving_size'] as String?;
       final nutriscoreGrade = productMap['nutriscore_grade'] as String?;
 
+      final rawNova = (productMap['nova_group'] ?? productMap['nova_groups'])
+          ?.toString()
+          .trim();
+      final novaGroup =
+          (rawNova != null && rawNova.isNotEmpty) ? rawNova : null;
+
+      final rawEco = (productMap['ecoscore_grade'] as String?)?.trim().toLowerCase();
+      final ecoscoreGrade = (rawEco != null &&
+              rawEco.isNotEmpty &&
+              rawEco != 'unknown' &&
+              rawEco != 'not-applicable')
+          ? rawEco
+          : null;
+
+      final rawAllergens = productMap['allergens_tags'];
+      final List<String> allergensTags = rawAllergens is List
+          ? rawAllergens
+              .map((e) => e.toString().trim().toLowerCase())
+              .where((e) => e.isNotEmpty)
+              .toList()
+          : const <String>[];
+
       final List<String> missingFields = [];
       if (ingredientsText == null || ingredientsText.trim().isEmpty) {
         missingFields.add('ingredients_text');
@@ -172,6 +194,14 @@ class OpenFoodFactsApi {
         syncNutrient('protein', 'proteins_100g');
         syncNutrient('salt', 'salt_100g');
         syncNutrient('sodium', 'sodium_100g');
+        syncNutrient('carbohydrate', 'carbohydrates_100g');
+        syncNutrient('fiber', 'fiber_100g');
+        syncNutrient('trans_fat', 'trans-fat_100g');
+        syncNutrient('cholesterol', 'cholesterol_100g');
+        syncNutrient('calcium', 'calcium_100g');
+        syncNutrient('iron', 'iron_100g');
+        syncNutrient('potassium', 'potassium_100g');
+        syncNutrient('vitamin_c', 'vitamin-c_100g');
       }
 
       if (nutriments == null || nutriments.isEmpty) {
@@ -188,6 +218,9 @@ class OpenFoodFactsApi {
         ingredientsText: ingredientsText,
         servingSize: servingSize,
         nutriscoreGrade: nutriscoreGrade,
+        novaGroup: novaGroup,
+        ecoscoreGrade: ecoscoreGrade,
+        allergensTags: allergensTags,
         isIncomplete: isIncomplete,
         missingFields: missingFields,
         cachedAt: now,
