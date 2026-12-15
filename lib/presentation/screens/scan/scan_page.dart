@@ -1,10 +1,15 @@
+import 'dart:async';
+import 'dart:io' show File;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../business_logic/rules/allergy_evaluator.dart';
 import '../../../business_logic/viewmodels/auth_viewmodel.dart';
 import '../../../business_logic/viewmodels/history_viewmodel.dart';
 import '../../../business_logic/viewmodels/profile_viewmodel.dart';
 import '../../../business_logic/viewmodels/scan_viewmodel.dart';
+import '../../../core/services/ai_service.dart';
+import '../../../core/services/native_camera_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/profile_labels.dart';
 import '../../../core/validators/barcode_validator.dart';
@@ -24,7 +29,7 @@ class ScanPage extends StatefulWidget {
 }
 
 class _ScanPageState extends State<ScanPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   ScanMode scanMode = ScanMode.barcode;
   bool flashOn = false;
   final TextEditingController barcodeController =
@@ -34,9 +39,19 @@ class _ScanPageState extends State<ScanPage>
   late AnimationController _animController;
   late Animation<double> _animation;
 
+  NativeCameraInfo? _cameraInfo;
+  bool _isStartingCamera = false;
+  bool _permissionDenied = false;
+  bool _openedSettingsForPermission = false;
+  String? _cameraError;
+  bool _isHandlingAutoScan = false;
+  bool _isCapturingOcr = false;
+  StreamSubscription<String>? _barcodeSub;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 2),
@@ -45,10 +60,131 @@ class _ScanPageState extends State<ScanPage>
     _animation = Tween<double>(begin: -70.0, end: 70.0).animate(
       CurvedAnimation(parent: _animController, curve: Curves.easeInOut),
     );
+
+    if (NativeCameraService.isSupported && scanMode != ScanMode.manualInput) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _initCamera();
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!NativeCameraService.isSupported) return;
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _stopCamera();
+    } else if (state == AppLifecycleState.resumed) {
+      if (mounted && scanMode != ScanMode.manualInput) {
+        if (!_permissionDenied || _openedSettingsForPermission) {
+          _openedSettingsForPermission = false;
+          _initCamera();
+        }
+      }
+    }
+  }
+
+  Future<void> _initCamera() async {
+    if (!NativeCameraService.isSupported || _isStartingCamera) return;
+    setState(() {
+      _isStartingCamera = true;
+      _cameraError = null;
+      _permissionDenied = false;
+      _openedSettingsForPermission = false;
+    });
+
+    try {
+      final info = await NativeCameraService.startCamera();
+      if (!mounted) {
+        await NativeCameraService.stopCamera();
+        return;
+      }
+      await _barcodeSub?.cancel();
+      _barcodeSub = NativeCameraService.barcodeStream.listen(_onBarcodeDetected);
+      await NativeCameraService.setBarcodeScanningEnabled(
+        scanMode == ScanMode.barcode,
+      );
+      if (!mounted) return;
+      setState(() {
+        _cameraInfo = info;
+        _isStartingCamera = false;
+        _cameraError = null;
+        _permissionDenied = false;
+        flashOn = false;
+      });
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cameraInfo = null;
+        _isStartingCamera = false;
+        _permissionDenied = e.code == 'PERMISSION_DENIED';
+        _cameraError =
+            e.message ?? 'Không thể mở camera trên thiết bị này.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cameraInfo = null;
+        _isStartingCamera = false;
+        _cameraError = 'Lỗi khởi tạo camera: $e';
+      });
+    }
+  }
+
+  Future<void> _stopCamera() async {
+    await _barcodeSub?.cancel();
+    _barcodeSub = null;
+    await NativeCameraService.stopCamera();
+    if (mounted) {
+      setState(() {
+        _cameraInfo = null;
+        flashOn = false;
+      });
+    }
+  }
+
+  Future<void> _onBarcodeDetected(String code) async {
+    if (!mounted) return;
+    if (scanMode != ScanMode.barcode || _isHandlingAutoScan) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    if (!BarcodeValidator.isValid(code)) return;
+
+    _isHandlingAutoScan = true;
+    try {
+      HapticFeedback.mediumImpact();
+      setState(() {
+        barcodeController.text = code;
+        _barcodeError = null;
+      });
+      await _submitBarcode(code);
+    } finally {
+      _isHandlingAutoScan = false;
+    }
+  }
+
+  void _switchMode(ScanMode nextMode) {
+    final wasManual = scanMode == ScanMode.manualInput;
+    final willBeManual = nextMode == ScanMode.manualInput;
+    setState(() {
+      scanMode = nextMode;
+    });
+    if (!NativeCameraService.isSupported) return;
+    if (willBeManual) {
+      _stopCamera();
+    } else if (wasManual || _cameraInfo == null) {
+      _initCamera();
+    } else {
+      NativeCameraService.setBarcodeScanningEnabled(
+        nextMode == ScanMode.barcode,
+      );
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _barcodeSub?.cancel();
+    NativeCameraService.stopCamera();
     _animController.dispose();
     barcodeController.dispose();
     super.dispose();
@@ -61,12 +197,10 @@ class _ScanPageState extends State<ScanPage>
         _barcodeError = 'Vui lòng nhập mã vạch';
       });
       if (scanMode != ScanMode.manualInput && mounted) {
-        setState(() => scanMode = ScanMode.manualInput);
+        _switchMode(ScanMode.manualInput);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'Camera quét trực tiếp chưa được gắn module phần cứng. Vui lòng nhập số mã vạch.',
-            ),
+            content: Text('Vui lòng nhập hoặc quét mã vạch sản phẩm.'),
           ),
         );
       }
@@ -216,7 +350,7 @@ class _ScanPageState extends State<ScanPage>
                 child: ListTile(
                   onTap: () {
                     Navigator.pop(ctx);
-                    setState(() => scanMode = ScanMode.ingredientList);
+                    _switchMode(ScanMode.ingredientList);
                   },
                   leading: const Icon(Icons.document_scanner,
                       color: primaryGreen, size: 26),
@@ -245,7 +379,7 @@ class _ScanPageState extends State<ScanPage>
                 child: ListTile(
                   onTap: () {
                     Navigator.pop(ctx);
-                    setState(() => scanMode = ScanMode.manualInput);
+                    _switchMode(ScanMode.manualInput);
                   },
                   leading:
                       const Icon(Icons.keyboard, color: primaryGreen, size: 26),
@@ -263,7 +397,7 @@ class _ScanPageState extends State<ScanPage>
               OutlinedButton.icon(
                 onPressed: () {
                   Navigator.pop(ctx);
-                  setState(() => scanMode = ScanMode.barcode);
+                  _switchMode(ScanMode.barcode);
                 },
                 icon: const Icon(Icons.refresh),
                 label: const Text('Thử quét lại mã vạch'),
@@ -306,17 +440,17 @@ class _ScanPageState extends State<ScanPage>
               ),
               SizedBox(height: 12),
               Text(
-                '• Tab Nhập số: Gõ dãy 8, 12 hoặc 13 chữ số in dưới mã vạch để tra cứu trực tiếp từ Open Food Facts.',
+                '• Tab Mã vạch: Hướng camera vào mã vạch EAN-8, UPC-A hoặc EAN-13 để tự động nhận diện và tra cứu.',
                 style: TextStyle(fontSize: 13, color: inkText, height: 1.4),
               ),
               SizedBox(height: 8),
               Text(
-                '• Tab Thành phần: Hỗ trợ nhập hoặc dán trực tiếp bảng thành phần từ bao bì để kiểm tra dị ứng theo hồ sơ.',
+                '• Tab Thành phần: Chụp ảnh bảng thành phần trên bao bì hoặc nhập tay để kiểm tra dị ứng theo hồ sơ.',
                 style: TextStyle(fontSize: 13, color: inkText, height: 1.4),
               ),
               SizedBox(height: 8),
               Text(
-                '• Lưu ý thiết bị: Bản hiện tại chưa tích hợp driver camera quét tự động, dữ liệu sản phẩm đã quét được lưu đệm offline trên máy.',
+                '• Tab Nhập số: Gõ dãy số mã vạch hoặc chọn nhanh sản phẩm mẫu khi mã bị mờ hoặc lóa sáng.',
                 style: TextStyle(fontSize: 12, color: subText, height: 1.4),
               ),
             ],
@@ -326,9 +460,51 @@ class _ScanPageState extends State<ScanPage>
     );
   }
 
-  void _showIngredientInputSheet() {
-    final nameController = TextEditingController();
-    final ingredientsController = TextEditingController();
+  Future<void> _captureAndOpenIngredients() async {
+    if (_isCapturingOcr) return;
+    if (!NativeCameraService.isSupported || _cameraInfo == null) {
+      _showIngredientInputSheet();
+      return;
+    }
+
+    setState(() => _isCapturingOcr = true);
+    String? imagePath;
+    AiIngredientOcrResult ocrResult =
+        const AiIngredientOcrResult(isFromCloudAi: false);
+    try {
+      imagePath = await NativeCameraService.capturePhoto();
+      if (imagePath != null &&
+          AiService.cloudAiConsent &&
+          AiService.activeApiKey.isNotEmpty) {
+        ocrResult = await AiService.extractIngredientsFromImage(
+          File(imagePath),
+          aiConsent: AiService.cloudAiConsent,
+        );
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() => _isCapturingOcr = false);
+      }
+    }
+    if (!mounted) return;
+    _showIngredientInputSheet(
+      capturedImagePath: imagePath,
+      initialName: ocrResult.productName,
+      initialIngredients: ocrResult.ingredientsText,
+      extractedByAi: ocrResult.isFromCloudAi,
+    );
+  }
+
+  void _showIngredientInputSheet({
+    String? capturedImagePath,
+    String? initialName,
+    String? initialIngredients,
+    bool extractedByAi = false,
+  }) {
+    final nameController = TextEditingController(text: initialName ?? '');
+    final ingredientsController =
+        TextEditingController(text: initialIngredients ?? '');
     String? errorMsg;
 
     showModalBottomSheet<void>(
@@ -353,6 +529,22 @@ class _ScanPageState extends State<ScanPage>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (capturedImagePath != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox(
+                          height: 120,
+                          width: double.infinity,
+                          child: Image.file(
+                            File(capturedImagePath),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     const Text(
                       'Kiểm tra nhanh bảng thành phần',
                       style: TextStyle(
@@ -362,9 +554,13 @@ class _ScanPageState extends State<ScanPage>
                       ),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'Nhập hoặc dán danh sách thành phần in trên bao bì để đối chiếu dị ứng với hồ sơ của bạn.',
-                      style: TextStyle(fontSize: 12, color: subText),
+                    Text(
+                      extractedByAi
+                          ? 'AI đã trích xuất nội dung từ ảnh. Vui lòng rà soát lại trước khi đối chiếu dị ứng.'
+                          : capturedImagePath != null
+                              ? 'Ảnh đã được đính kèm. Nhập hoặc dán thành phần trên ảnh để đối chiếu dị ứng với hồ sơ của bạn.'
+                              : 'Nhập hoặc dán danh sách thành phần in trên bao bì để đối chiếu dị ứng với hồ sơ của bạn.',
+                      style: const TextStyle(fontSize: 12, color: subText),
                     ),
                     const SizedBox(height: 14),
                     TextField(
@@ -423,6 +619,7 @@ class _ScanPageState extends State<ScanPage>
                           name: productName,
                           weight: 'Theo bao bì',
                           barcode: '',
+                          imageUrl: capturedImagePath,
                           tone: hasViolation ? 'brown' : 'green',
                           result: hasViolation ? Result.bad : Result.good,
                           sugar: 'Chưa có dữ liệu',
@@ -519,8 +716,7 @@ class _ScanPageState extends State<ScanPage>
                           icon: Icons.qr_code_scanner,
                           isSelected:
                               scanMode == ScanMode.barcode || isFailed,
-                          onTap: () =>
-                              setState(() => scanMode = ScanMode.barcode),
+                          onTap: () => _switchMode(ScanMode.barcode),
                         ),
                       ),
                       Expanded(
@@ -528,8 +724,7 @@ class _ScanPageState extends State<ScanPage>
                           label: 'Thành phần',
                           icon: Icons.document_scanner_outlined,
                           isSelected: isIngredientMode,
-                          onTap: () => setState(
-                              () => scanMode = ScanMode.ingredientList),
+                          onTap: () => _switchMode(ScanMode.ingredientList),
                         ),
                       ),
                       Expanded(
@@ -537,8 +732,7 @@ class _ScanPageState extends State<ScanPage>
                           label: 'Nhập số',
                           icon: Icons.keyboard_outlined,
                           isSelected: isManual,
-                          onTap: () =>
-                              setState(() => scanMode = ScanMode.manualInput),
+                          onTap: () => _switchMode(ScanMode.manualInput),
                         ),
                       ),
                     ],
@@ -560,30 +754,169 @@ class _ScanPageState extends State<ScanPage>
                           return Stack(
                             alignment: Alignment.center,
                             children: [
-                              // Camera Viewfinder Area (offline-safe without external image fetch)
-                              Container(
-                                width: double.infinity,
-                                decoration: const BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Color(0xFF28362B),
-                                      Color(0xFF162019),
-                                    ],
+                              if (_cameraInfo != null)
+                                ClipRect(
+                                  child: SizedBox.expand(
+                                    child: FittedBox(
+                                      fit: BoxFit.cover,
+                                      child: RotatedBox(
+                                        quarterTurns: _cameraInfo!.quarterTurns,
+                                        child: SizedBox(
+                                          width: _cameraInfo!.width.toDouble(),
+                                          height:
+                                              _cameraInfo!.height.toDouble(),
+                                          child: Texture(
+                                            textureId: _cameraInfo!.textureId,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                Container(
+                                  width: double.infinity,
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Color(0xFF28362B),
+                                        Color(0xFF162019),
+                                      ],
+                                    ),
+                                  ),
+                                  child: const Center(
+                                    child: Icon(
+                                      Icons.qr_code_scanner,
+                                      size: 56,
+                                      color: Colors.white24,
+                                    ),
                                   ),
                                 ),
-                                child: const Center(
-                                  child: Icon(
-                                    Icons.qr_code_scanner,
-                                    size: 56,
-                                    color: Colors.white24,
-                                  ),
+                              Container(
+                                color: Colors.black.withAlpha(
+                                  _cameraInfo != null
+                                      ? (flashOn ? 0 : 25)
+                                      : (flashOn ? 10 : 75),
                                 ),
                               ),
-                              Container(
-                                  color:
-                                      Colors.black.withAlpha(flashOn ? 10 : 75)),
+                              if (NativeCameraService.isSupported &&
+                                  _cameraInfo == null &&
+                                  (_isStartingCamera || _cameraError != null))
+                                Center(
+                                  child: Container(
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 24,
+                                    ),
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withAlpha(190),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(color: Colors.white24),
+                                    ),
+                                    child: _isStartingCamera
+                                        ? const Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              SizedBox(
+                                                width: 24,
+                                                height: 24,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2.5,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                              SizedBox(height: 10),
+                                              Text(
+                                                'Đang mở camera...',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 13,
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        : Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.videocam_off_outlined,
+                                                color: Colors.white70,
+                                                size: 28,
+                                              ),
+                                              const SizedBox(height: 8),
+                                              Text(
+                                                _cameraError ??
+                                                    'Không thể khởi động camera',
+                                                textAlign: TextAlign.center,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 12.5,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 12),
+                                              Wrap(
+                                                spacing: 8,
+                                                runSpacing: 8,
+                                                alignment: WrapAlignment.center,
+                                                children: [
+                                                  FilledButton(
+                                                    onPressed: _initCamera,
+                                                    style: FilledButton.styleFrom(
+                                                      backgroundColor:
+                                                          primaryGreen,
+                                                      foregroundColor:
+                                                          Colors.white,
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                        horizontal: 14,
+                                                        vertical: 8,
+                                                      ),
+                                                    ),
+                                                    child: const Text(
+                                                      'Cấp quyền & Thử lại',
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  if (_permissionDenied)
+                                                    OutlinedButton(
+                                                      onPressed: () {
+                                                        _openedSettingsForPermission =
+                                                            true;
+                                                        NativeCameraService
+                                                            .openAppSettings();
+                                                      },
+                                                      style: OutlinedButton
+                                                          .styleFrom(
+                                                        foregroundColor:
+                                                            Colors.white,
+                                                        side: const BorderSide(
+                                                          color: Colors.white54,
+                                                        ),
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 14,
+                                                          vertical: 8,
+                                                        ),
+                                                      ),
+                                                      child: const Text(
+                                                        'Mở cài đặt',
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                  ),
+                                ),
 
                               // Mode Badge Banner
                               Positioned(
@@ -719,14 +1052,51 @@ class _ScanPageState extends State<ScanPage>
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         ElevatedButton.icon(
-                                          onPressed: () {
+                                          onPressed: () async {
+                                            if (NativeCameraService.isSupported &&
+                                                _cameraInfo != null) {
+                                              final messenger =
+                                                  ScaffoldMessenger.of(context);
+                                              if (!_cameraInfo!.hasFlash) {
+                                                messenger.showSnackBar(
+                                                  const SnackBar(
+                                                    duration:
+                                                        Duration(seconds: 2),
+                                                    content: Text(
+                                                      'Thiết bị không hỗ trợ đèn flash cho camera sau.',
+                                                    ),
+                                                  ),
+                                                );
+                                                return;
+                                              }
+                                              final nextState = !flashOn;
+                                              final ok =
+                                                  await NativeCameraService
+                                                      .setTorch(nextState);
+                                              if (!mounted) return;
+                                              if (ok) {
+                                                setState(
+                                                    () => flashOn = nextState);
+                                              } else {
+                                                messenger.showSnackBar(
+                                                  const SnackBar(
+                                                    duration:
+                                                        Duration(seconds: 2),
+                                                    content: Text(
+                                                      'Không thể bật tắt đèn flash lúc này.',
+                                                    ),
+                                                  ),
+                                                );
+                                              }
+                                              return;
+                                            }
                                             setState(() => flashOn = !flashOn);
                                             ScaffoldMessenger.of(context)
                                                 .showSnackBar(
                                               const SnackBar(
                                                 duration: Duration(seconds: 2),
                                                 content: Text(
-                                                  'Chưa gắn module camera phần cứng để bật đèn flash thật.',
+                                                  'Camera chưa sẵn sàng để bật đèn flash.',
                                                 ),
                                               ),
                                             );
@@ -839,13 +1209,14 @@ class _ScanPageState extends State<ScanPage>
                             width: double.infinity,
                             child: FilledButton.icon(
                               key: const Key('scan_preview_sample_button'),
-                              onPressed: isLookingUp
+                              onPressed: (isLookingUp || _isCapturingOcr)
                                   ? null
                                   : isIngredientMode
-                                      ? _showIngredientInputSheet
+                                      ? _captureAndOpenIngredients
                                       : () => _submitBarcode(
                                           barcodeController.text.trim()),
-                              icon: isLookingUp && !isIngredientMode
+                              icon: (_isCapturingOcr ||
+                                      (isLookingUp && !isIngredientMode))
                                   ? const SizedBox(
                                       width: 18,
                                       height: 18,
@@ -856,13 +1227,19 @@ class _ScanPageState extends State<ScanPage>
                                     )
                                   : Icon(
                                       isIngredientMode
-                                          ? Icons.edit_note
+                                          ? (_cameraInfo != null
+                                              ? Icons.camera_alt_outlined
+                                              : Icons.edit_note)
                                           : Icons.check_circle_outline,
                                       size: 18,
                                     ),
                               label: Text(
                                 isIngredientMode
-                                    ? 'Nhập thành phần'
+                                    ? (_isCapturingOcr
+                                        ? 'Đang phân tích ảnh...'
+                                        : _cameraInfo != null
+                                            ? 'Chụp & đọc thành phần'
+                                            : 'Nhập thành phần')
                                     : isLookingUp
                                         ? 'Đang tra cứu...'
                                         : 'Tra cứu mã vạch',

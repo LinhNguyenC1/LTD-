@@ -8,3 +8,6 @@ pubspec.lock
 .DS_Store
 test/goldens/
 .pdf
+.env
+.env.local
+.env.*.local

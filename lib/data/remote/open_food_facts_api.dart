@@ -103,6 +103,28 @@ class OpenFoodFactsApi {
     return null;
   }
 
+  static String? _extractBrand(dynamic rawBrands) {
+    if (rawBrands is String) {
+      final s = rawBrands.trim();
+      return s.isNotEmpty ? s : null;
+    }
+    if (rawBrands is List) {
+      final cleaned = rawBrands
+          .map((e) {
+            var s = e.toString().trim();
+            final colon = s.indexOf(':');
+            if (colon > 0 && colon <= 4) {
+              s = s.substring(colon + 1).trim();
+            }
+            return s;
+          })
+          .where((s) => s.isNotEmpty)
+          .toList();
+      return cleaned.isNotEmpty ? cleaned.join(', ') : null;
+    }
+    return null;
+  }
+
   ({CachedProduct product, ProductNutrition? nutrition}) _parseProductMap(
     String barcode,
     Map<String, dynamic> productMap,
@@ -113,7 +135,7 @@ class OpenFoodFactsApi {
           productMap['product_name'],
         ]) ??
         'Sản phẩm không tên';
-    final brand = _firstNonEmpty([productMap['brands']]);
+    final brand = _extractBrand(productMap['brands']);
     final imageUrl = _firstNonEmpty([
       productMap['image_url'],
       productMap['image_front_url'],
@@ -301,8 +323,9 @@ class OpenFoodFactsApi {
       return const OffSearchResult(items: []);
     }
 
-    final url = Uri.parse('${ApiConstants.baseUrl}${ApiConstants.searchEndpoint}')
-        .replace(
+    final primaryUrl =
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.searchEndpoint}')
+            .replace(
       queryParameters: {
         'search_terms': cleanQuery,
         'search_simple': '1',
@@ -313,14 +336,40 @@ class OpenFoodFactsApi {
       },
     );
 
+    final fallbackUrl = Uri.parse(ApiConstants.searchFallbackUrl).replace(
+      queryParameters: {
+        'q': cleanQuery,
+        'page_size': '$pageSize',
+        'fields': ApiConstants.defaultFields,
+      },
+    );
+
     try {
-      final response = await _client.get(
-        url,
-        headers: {
-          'User-Agent': ApiConstants.userAgentHeader,
-          'Accept': ApiConstants.acceptHeader,
-        },
-      ).timeout(timeout);
+      http.Response? response;
+      try {
+        response = await _client.get(
+          primaryUrl,
+          headers: {
+            'User-Agent': ApiConstants.userAgentHeader,
+            'Accept': ApiConstants.acceptHeader,
+          },
+        ).timeout(timeout);
+      } on TimeoutException {
+        response = null;
+      }
+
+      if (response == null ||
+          response.statusCode == 429 ||
+          response.statusCode >= 500) {
+        final fallbackResponse = await _client.get(
+          fallbackUrl,
+          headers: {
+            'User-Agent': ApiConstants.userAgentHeader,
+            'Accept': ApiConstants.acceptHeader,
+          },
+        ).timeout(timeout);
+        response = fallbackResponse;
+      }
 
       if (response.statusCode >= 500) {
         return OffSearchResult(
@@ -344,7 +393,7 @@ class OpenFoodFactsApi {
         );
       }
 
-      final rawProducts = decoded['products'];
+      final rawProducts = decoded['products'] ?? decoded['hits'];
       if (rawProducts is! List) {
         return const OffSearchResult(items: []);
       }

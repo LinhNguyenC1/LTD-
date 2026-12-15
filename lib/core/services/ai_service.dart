@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
 import '../../business_logic/rules/ai_note_parser.dart';
 import '../../business_logic/rules/allergy_evaluator.dart';
@@ -6,6 +7,18 @@ import '../../data/local/db_helper.dart';
 import '../../data/models/food.dart';
 import '../../data/models/user_profile.dart';
 import '../utils/profile_labels.dart';
+
+class AiIngredientOcrResult {
+  final String? productName;
+  final String? ingredientsText;
+  final bool isFromCloudAi;
+
+  const AiIngredientOcrResult({
+    this.productName,
+    this.ingredientsText,
+    required this.isFromCloudAi,
+  });
+}
 
 class AiChatReply {
   final String text;
@@ -372,6 +385,92 @@ Câu hỏi: "$cleanQuestion"
       isFromCloudAi: false,
       providerName: 'Trợ lý Ăn Lành (Offline)',
     );
+  }
+
+  static Future<AiIngredientOcrResult> extractIngredientsFromImage(
+    File imageFile, {
+    bool aiConsent = true,
+    http.Client? client,
+    String? customApiKey,
+  }) async {
+    final key = (customApiKey != null && customApiKey.trim().isNotEmpty)
+        ? customApiKey.trim()
+        : activeApiKey;
+    if (!aiConsent || key.isEmpty || !await imageFile.exists()) {
+      return const AiIngredientOcrResult(isFromCloudAi: false);
+    }
+
+    final httpClient = client ?? http.Client();
+    try {
+      final bytes = await imageFile.readAsBytes();
+      final base64Image = base64Encode(bytes);
+      final endpoint = Uri.parse(
+        'https://generativelanguage.googleapis.com/v1beta/models/$_defaultModel:generateContent?key=$key',
+      );
+      const prompt = '''
+Đọc ảnh nhãn bao bì thực phẩm này và trích xuất tên sản phẩm cùng toàn bộ danh sách thành phần.
+Trả về duy nhất JSON hợp lệ không kèm markdown:
+{
+  "product_name": "tên sản phẩm nếu thấy hoặc chuỗi rỗng",
+  "ingredients_text": "toàn bộ văn bản thành phần đọc được từ nhãn"
+}
+''';
+
+      final response = await httpClient
+          .post(
+            endpoint,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'contents': [
+                {
+                  'parts': [
+                    {'text': prompt},
+                    {
+                      'inlineData': {
+                        'mimeType': 'image/jpeg',
+                        'data': base64Image,
+                      }
+                    }
+                  ]
+                }
+              ],
+              'generationConfig': {
+                'temperature': 0.1,
+                'responseMimeType': 'application/json',
+              }
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (response.statusCode == 200) {
+        final body = jsonDecode(response.body);
+        final candidates = body['candidates'] as List?;
+        final parts = candidates?.firstOrNull?['content']?['parts'] as List?;
+        final rawText = parts?.firstOrNull?['text'] as String?;
+        if (rawText != null && rawText.trim().isNotEmpty) {
+          var clean = rawText.trim();
+          if (clean.startsWith('```json')) clean = clean.substring(7);
+          if (clean.startsWith('```')) clean = clean.substring(3);
+          if (clean.endsWith('```')) clean = clean.substring(0, clean.length - 3);
+          final parsed = jsonDecode(clean.trim());
+          if (parsed is Map) {
+            final name = parsed['product_name']?.toString().trim();
+            final ing = parsed['ingredients_text']?.toString().trim();
+            return AiIngredientOcrResult(
+              productName: (name != null && name.isNotEmpty) ? name : null,
+              ingredientsText: (ing != null && ing.isNotEmpty) ? ing : null,
+              isFromCloudAi: true,
+            );
+          }
+        }
+      }
+    } catch (_) {
+    } finally {
+      if (client == null) {
+        httpClient.close();
+      }
+    }
+    return const AiIngredientOcrResult(isFromCloudAi: false);
   }
 
   static String _buildOfflineProductAnswer({
