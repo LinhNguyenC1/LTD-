@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:an_lanh/business_logic/viewmodels/search_viewmodel.dart';
 import 'package:an_lanh/data/models/cached_product.dart';
+import 'package:an_lanh/data/models/food.dart';
+import 'package:an_lanh/data/models/product_nutrition.dart';
+import 'package:an_lanh/data/models/user_profile.dart';
 import 'package:an_lanh/data/repositories/product_repository.dart';
 
 class MockProductRepository extends Mock implements ProductRepository {}
@@ -275,6 +278,71 @@ void main() {
       expect(viewModel.searchResults.length, equals(1));
       expect(
           viewModel.searchResults.first.productName, equals('Sản phẩm queryB'));
+    });
+  });
+
+  group('SearchViewModel - buildEvaluatedFood', () {
+    test('evaluates nutrition, allergens, nova, and ecoscore from repository and profile',
+        () async {
+      final product = CachedProduct(
+        id: 101,
+        barcode: '8934567890123',
+        productName: 'Bánh yến mạch cacao',
+        brand: 'Mộc Hạt',
+        ingredientsText: 'Yến mạch 45%, đường, bột sữa 8%, cacao',
+        nutriscoreGrade: 'c',
+        novaGroup: '4',
+        ecoscoreGrade: 'b',
+        allergensTags: const ['en:milk'],
+        cachedAt: '2026-12-15',
+      );
+      final nutrition = ProductNutrition(
+        id: 1,
+        productId: 101,
+        nutritionData: {'sugars': 18.0, 'sodium': 0.42},
+      );
+      final profile = UserProfile(
+        id: 1,
+        name: 'Linh',
+        allergens: const ['milk'],
+        nutritionTargets: const {'sugars': 10.0},
+        updatedAt: '2026-12-15',
+      );
+
+      when(() => mockRepo.getNutritionByProductId(101))
+          .thenAnswer((_) async => nutrition);
+
+      final food = await viewModel.buildEvaluatedFood(product, profile: profile);
+
+      expect(food.result, Result.bad);
+      expect(food.sugar, '18.0 g');
+      expect(food.salt, '0.42 g');
+      expect(food.nova, '4');
+      expect(food.nutriScore, 'C');
+      expect(food.ecoScore, 'B');
+      expect(food.allergenWarning, contains('milk'));
+    });
+
+    test('returns Result.unknown when product is incomplete and has no violations',
+        () async {
+      final product = CachedProduct(
+        id: 102,
+        barcode: '8930000000457',
+        productName: 'Thanh hạt thiếu dữ liệu',
+        isIncomplete: true,
+        missingFields: const ['ingredients_text', 'nutriments'],
+        cachedAt: '2026-12-15',
+      );
+
+      when(() => mockRepo.getNutritionByProductId(102))
+          .thenAnswer((_) async => null);
+
+      final food = await viewModel.buildEvaluatedFood(product);
+
+      expect(food.result, Result.unknown);
+      expect(food.sugar, 'Chưa có dữ liệu');
+      expect(food.salt, 'Chưa có dữ liệu');
+      expect(food.reason, contains('ingredients_text'));
     });
   });
 }

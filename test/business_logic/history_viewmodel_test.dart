@@ -117,5 +117,75 @@ void main() {
       expect(viewModel.totalCount, 0);
       expect(await historyDao.getAllHistory(), isEmpty);
     });
+
+    test('isolates history per userId and preserves guest/other-user records on clear',
+        () async {
+      final now = DateTime.now().toIso8601String();
+      await db.insert('users', {
+        'id': 10,
+        'username': 'user_ten',
+        'email': 'u10@example.com',
+        'password_hash': 'hash',
+        'created_at': now,
+      });
+      await db.insert('users', {
+        'id': 20,
+        'username': 'user_twenty',
+        'email': 'u20@example.com',
+        'password_hash': 'hash',
+        'created_at': now,
+      });
+
+      final products = await db.query('cached_product');
+      final product1Id = products[0]['id'] as int;
+      final product2Id = products[1]['id'] as int;
+
+      await historyDao.insertHistoryItem(
+        ScanHistoryItem(
+          userId: 10,
+          productId: product2Id,
+          evaluationStatus: 'SAFE',
+          violationReasons: 'An toàn cho user 10',
+          scannedAt: now,
+        ),
+      );
+      await historyDao.insertHistoryItem(
+        ScanHistoryItem(
+          userId: 20,
+          productId: product1Id,
+          evaluationStatus: 'VIOLATION',
+          violationReasons: 'Vi phạm cho user 20',
+          scannedAt: now,
+        ),
+      );
+
+      // Guest (null) still only sees seeded guest history (1 item)
+      await viewModel.syncForUser(null);
+      expect(viewModel.activeUserId, isNull);
+      expect(viewModel.totalCount, 1);
+
+      // User 10 sees only user 10's history (product 2)
+      await viewModel.syncForUser(10);
+      expect(viewModel.activeUserId, 10);
+      expect(viewModel.totalCount, 1);
+      expect(viewModel.allItems.first.userId, 10);
+      expect(viewModel.allItems.first.productName, 'Bánh yến mạch nguyên bản');
+
+      // Clearing history while activeUserId == 10 must only delete user 10's rows
+      await viewModel.clearAllHistory();
+      expect(viewModel.totalCount, 0);
+      expect((await historyDao.getHistoryForUser(null)).length, 1);
+      expect((await historyDao.getHistoryForUser(20)).length, 1);
+    });
+
+    test('surfaces nova_group and ecoscore_grade from joined cached_product in toFood()',
+        () async {
+      await viewModel.loadHistory();
+      expect(viewModel.allItems, isNotEmpty);
+
+      final food = viewModel.allItems.first.toFood();
+      expect(food.nova, '4');
+      expect(food.ecoScore, 'B');
+    });
   });
 }

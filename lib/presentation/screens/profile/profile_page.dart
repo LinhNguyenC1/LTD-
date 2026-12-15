@@ -144,7 +144,7 @@ class _ProfilePageState extends State<ProfilePage> {
 				if(!_allergyLabels.containsKey(code)) {
 					final found = _allAllergenSuggestions.firstWhere(
 						(s) => s['key'] == code,
-						orElse: () => {'key': code, 'name': code},
+						orElse: () => {'key': code, 'name': _formatFallbackAllergenLabel(code)},
 					);
 					_allergyLabels[code] = found['name']!;
 				}
@@ -217,6 +217,29 @@ class _ProfilePageState extends State<ProfilePage> {
 		return r;
 	}
 
+	String _buildCustomAllergenKey(String rawName) {
+		final normalized = _normStr(rawName.trim());
+		final slug = normalized
+				.replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+				.replaceAll(RegExp(r'^_+|_+$'), '');
+		if (slug.isNotEmpty) {
+			return 'custom_$slug';
+		}
+		return 'custom_allg_${DateTime.now().millisecondsSinceEpoch}';
+	}
+
+	String _formatFallbackAllergenLabel(String code) {
+		if (!code.startsWith('custom_')) return code;
+		final raw = code.startsWith('custom_allg_')
+				? code.substring('custom_allg_'.length)
+				: code.substring('custom_'.length);
+		final readable = raw.replaceAll('_', ' ').trim();
+		if (readable.isEmpty || RegExp(r'^\d+$').hasMatch(readable)) {
+			return 'Dị ứng tùy chỉnh';
+		}
+		return '${readable[0].toUpperCase()}${readable.substring(1)}';
+	}
+
 	bool _matchQuery(String text, String key, String query, [String? kw]) {
 		final q = query.trim().toLowerCase();
 		if(q.isEmpty) return true;
@@ -254,7 +277,7 @@ class _ProfilePageState extends State<ProfilePage> {
 			SnackBar(
 				content: Text(
 					success
-						? 'Đã lưu hồ sơ vào SQLite thành công!'
+						? 'Đã lưu hồ sơ thành công!'
 						: (vm.errorMessage ?? 'Có lỗi xảy ra khi lưu'),
 				),
 				backgroundColor: success ? _primaryGreen : _dangerRed,
@@ -297,7 +320,7 @@ class _ProfilePageState extends State<ProfilePage> {
 			});
 			ScaffoldMessenger.of(context).showSnackBar(
 				const SnackBar(
-					content: Text('Đã xóa hồ sơ khỏi cơ sở dữ liệu!'),
+					content: Text('Đã xóa hồ sơ thành công!'),
 					backgroundColor: _inkText,
 				),
 			);
@@ -539,7 +562,7 @@ class _ProfilePageState extends State<ProfilePage> {
 													onSubmitted: (val) {
 														if(val.trim().isNotEmpty) {
 															_addAllergen(
-																'custom_allg_${DateTime.now().millisecondsSinceEpoch}',
+																_buildCustomAllergenKey(val),
 																val.trim(),
 															);
 														}
@@ -594,7 +617,7 @@ class _ProfilePageState extends State<ProfilePage> {
 																onTap: () {
 																	final customText = _allergenSearchController.text.trim();
 																	_addAllergen(
-																		'custom_allg_${DateTime.now().millisecondsSinceEpoch}',
+																		_buildCustomAllergenKey(customText),
 																		customText,
 																	);
 																},

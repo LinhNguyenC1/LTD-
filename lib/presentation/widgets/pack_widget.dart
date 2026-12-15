@@ -1,3 +1,5 @@
+import 'dart:io' show File;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../../data/models/food.dart';
 
@@ -15,6 +17,92 @@ class PackWidget extends StatelessWidget {
       _ => const Color(0xFF7B8B94),
     };
 
+    final double width = small ? 54 : 120;
+    final double height = small ? 64 : 155;
+    final double radius = small ? 8 : 10;
+    final rawImage = food.imageUrl?.trim();
+
+    if (rawImage != null && rawImage.isNotEmpty) {
+      // Tier 1: Network URL (Open Food Facts)
+      if (rawImage.startsWith('http://') || rawImage.startsWith('https://')) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: Image.network(
+              rawImage,
+              fit: BoxFit.cover,
+              loadingBuilder: (context, child, loadingProgress) {
+                if (loadingProgress == null) return child;
+                return _buildLoadingPlaceholder(packBgColor, width, height, radius);
+              },
+              errorBuilder: (_, __, ___) => _buildFallbackPack(packBgColor),
+            ),
+          ),
+        );
+      }
+
+      // Tier 2: Local file path (OCR / local camera capture)
+      if (!kIsWeb) {
+        final localFile = _resolveLocalFile(rawImage);
+        if (localFile != null && localFile.existsSync()) {
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(radius),
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: Image.file(
+                localFile,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _buildFallbackPack(packBgColor),
+              ),
+            ),
+          );
+        }
+      }
+    }
+
+    // Tier 3: Fallback illustrated pack
+    return _buildFallbackPack(packBgColor);
+  }
+
+  File? _resolveLocalFile(String rawPath) {
+    try {
+      final path = rawPath.startsWith('file://')
+          ? Uri.parse(rawPath).toFilePath()
+          : rawPath;
+      if (path.trim().isEmpty) return null;
+      return File(path);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _buildLoadingPlaceholder(
+    Color packBgColor,
+    double width,
+    double height,
+    double radius,
+  ) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: packBgColor.withAlpha(38),
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.eco_outlined,
+          size: small ? 18 : 30,
+          color: packBgColor,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFallbackPack(Color packBgColor) {
     return Container(
       width: small ? 54 : 120,
       height: small ? 64 : 155,

@@ -1,7 +1,13 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../data/models/cached_product.dart';
+import '../../data/models/cached_product_adapter.dart';
+import '../../data/models/food.dart';
+import '../../data/models/product_nutrition.dart';
+import '../../data/models/user_profile.dart';
 import '../../data/repositories/product_repository.dart';
+import '../rules/allergy_evaluator.dart';
+import '../rules/nutrition_evaluator.dart';
 
 class SearchViewModel extends ChangeNotifier {
   final ProductRepository _productRepository;
@@ -70,6 +76,43 @@ class SearchViewModel extends ChangeNotifier {
     _searchQuery = '';
     _errorMessage = null;
     search('');
+  }
+
+  Future<Food> buildEvaluatedFood(
+    CachedProduct product, {
+    UserProfile? profile,
+  }) async {
+    ProductNutrition? nutrition;
+    if (product.id != null) {
+      try {
+        nutrition =
+            await _productRepository.getNutritionByProductId(product.id!);
+      } catch (_) {
+        nutrition = null;
+      }
+    }
+
+    final userAllergens = profile?.allergens ?? const <String>[];
+    final userTargets = profile?.nutritionTargets ?? const <String, double>{};
+
+    final allergenViolations = AllergyEvaluator.evaluate(
+      userAllergens: userAllergens,
+      ingredientsText: product.ingredientsText,
+      allergensTags: product.allergensTags,
+    );
+
+    final nutritionViolations = nutrition != null
+        ? NutritionEvaluator.evaluate(
+            targets: userTargets,
+            actualData: nutrition.nutritionData,
+          )
+        : const <String>[];
+
+    return product.toFood(
+      nutrition: nutrition,
+      allergenViolations: allergenViolations,
+      nutritionViolations: nutritionViolations,
+    );
   }
 
   void _applyFilter() {

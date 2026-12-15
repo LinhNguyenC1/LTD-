@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../business_logic/viewmodels/profile_viewmodel.dart';
 import '../../../business_logic/viewmodels/search_viewmodel.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/models/cached_product.dart';
 import '../../../data/models/cached_product_adapter.dart';
 import '../../widgets/pack_widget.dart';
 import '../product/detail_page.dart';
@@ -32,6 +34,31 @@ class _SearchPageState extends State<SearchPage> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openProductDetail(
+    BuildContext context,
+    SearchViewModel searchVm,
+    CachedProduct product,
+  ) async {
+    ProfileViewModel? profileVm;
+    try {
+      profileVm = context.read<ProfileViewModel?>();
+    } catch (_) {
+      profileVm = null;
+    }
+
+    final evaluatedFood = await searchVm.buildEvaluatedFood(
+      product,
+      profile: profileVm?.profile,
+    );
+    if (!context.mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DetailPage(food: evaluatedFood),
+      ),
+    );
   }
 
   @override
@@ -226,14 +253,11 @@ class _SearchPageState extends State<SearchPage> {
 
                           return InkWell(
                             borderRadius: BorderRadius.circular(16),
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => DetailPage(food: food),
-                                ),
-                              );
-                            },
+                            onTap: () => _openProductDetail(
+                              context,
+                              searchVm,
+                              product,
+                            ),
                             child: Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(

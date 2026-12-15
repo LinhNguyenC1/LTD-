@@ -22,6 +22,20 @@ class HistoryViewModel extends ChangeNotifier {
   String _selectedFilter = 'Tất cả';
   bool _isLoading = false;
   String? _errorMessage;
+  int? _activeUserId;
+  bool _disposed = false;
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   HistoryViewModel({HistoryDao? historyDao})
       : _historyDao = historyDao ?? HistoryDao();
@@ -31,6 +45,7 @@ class HistoryViewModel extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   int get totalCount => _items.length;
+  int? get activeUserId => _activeUserId;
 
   List<ScanHistoryItem> get filteredItems {
     if (_selectedFilter == 'Không phù hợp') {
@@ -44,49 +59,57 @@ class HistoryViewModel extends ChangeNotifier {
     return List.unmodifiable(_items);
   }
 
-  Future<void> loadHistory() async {
+  Future<void> loadHistory({int? userId, bool updateActiveUser = false}) async {
+    if (updateActiveUser || userId != null) {
+      _activeUserId = userId;
+    }
+
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     try {
-      _items = await _historyDao.getAllHistory();
+      _items = await _historyDao.getHistoryForUser(_activeUserId);
     } catch (e) {
       _errorMessage = 'Lỗi khi tải lịch sử đánh giá: $e';
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _safeNotify();
     }
+  }
+
+  Future<void> syncForUser(int? userId) async {
+    await loadHistory(userId: userId, updateActiveUser: true);
   }
 
   void setFilter(String filter) {
     if (_selectedFilter == filter) return;
     _selectedFilter = filter;
-    notifyListeners();
+    _safeNotify();
   }
 
   Future<bool> deleteItem(int id) async {
     try {
       await _historyDao.deleteHistoryItem(id);
       _items.removeWhere((item) => item.id == id);
-      notifyListeners();
+      _safeNotify();
       return true;
     } catch (e) {
       _errorMessage = 'Không thể xóa mục lịch sử: $e';
-      notifyListeners();
+      _safeNotify();
       return false;
     }
   }
 
   Future<bool> clearAllHistory() async {
     try {
-      await _historyDao.deleteAllHistory();
+      await _historyDao.deleteAllHistoryForUser(_activeUserId);
       _items.clear();
-      notifyListeners();
+      _safeNotify();
       return true;
     } catch (e) {
       _errorMessage = 'Không thể xóa toàn bộ lịch sử: $e';
-      notifyListeners();
+      _safeNotify();
       return false;
     }
   }

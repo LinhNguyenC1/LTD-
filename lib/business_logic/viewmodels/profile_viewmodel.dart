@@ -13,6 +13,19 @@ class ProfileViewModel extends ChangeNotifier {
   UserProfile? _profile;
   bool _isLoading = false;
   String? _errorMessage;
+  bool _disposed = false;
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   UserProfile? get profile => _profile;
   bool get isLoading => _isLoading;
@@ -28,7 +41,7 @@ class ProfileViewModel extends ChangeNotifier {
 
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     try {
       _profile = await _repository.fetchUserProfile(_activeUserId);
@@ -36,7 +49,7 @@ class ProfileViewModel extends ChangeNotifier {
       _errorMessage = 'Lỗi khi tải hồ sơ: $e';
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -47,7 +60,7 @@ class ProfileViewModel extends ChangeNotifier {
 
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     try {
       final existingAccountProfile = await _repository.fetchUserProfile(uid);
@@ -77,7 +90,7 @@ class ProfileViewModel extends ChangeNotifier {
       _errorMessage = 'Lỗi khi đồng bộ hồ sơ vào tài khoản: $e';
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -95,7 +108,7 @@ class ProfileViewModel extends ChangeNotifier {
     final targetId = userId ?? _activeUserId;
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     try {
       await _repository.saveUserProfile(
@@ -111,7 +124,7 @@ class ProfileViewModel extends ChangeNotifier {
       return false;
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -119,7 +132,7 @@ class ProfileViewModel extends ChangeNotifier {
     final targetId = userId ?? _activeUserId;
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     try {
       await _repository.clearUserProfile(targetId);
@@ -130,7 +143,7 @@ class ProfileViewModel extends ChangeNotifier {
       return false;
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 }

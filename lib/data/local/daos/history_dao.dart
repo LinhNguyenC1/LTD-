@@ -12,12 +12,10 @@ class HistoryDao {
     return await db.insert('scan_history', item.toMap());
   }
 
-  Future<List<ScanHistoryItem>> getAllHistory() async {
-    final db = await _dbHelper.database;
-
-    final result = await db.rawQuery('''
+  static const String _selectHistoryPrefix = '''
       SELECT 
         h.id,
+        h.user_id,
         h.product_id,
         h.evaluation_status,
         h.violation_reasons,
@@ -29,13 +27,37 @@ class HistoryDao {
         p.ingredients_text,
         p.serving_size,
         p.nutriscore_grade,
+        p.nova_group,
+        p.ecoscore_grade,
         p.is_incomplete,
         n.nutrition_data
       FROM scan_history h
       INNER JOIN cached_product p ON h.product_id = p.id
       LEFT JOIN product_nutrition n ON n.product_id = p.id
+  ''';
+
+  Future<List<ScanHistoryItem>> getAllHistory() async {
+    final db = await _dbHelper.database;
+
+    final result = await db.rawQuery('''
+      $_selectHistoryPrefix
+      WHERE h.user_id IS NULL
       ORDER BY h.scanned_at DESC, h.id DESC
     ''');
+
+    return result.map((map) => ScanHistoryItem.fromMap(map)).toList();
+  }
+
+  Future<List<ScanHistoryItem>> getHistoryForUser(int? userId) async {
+    if (userId == null) {
+      return getAllHistory();
+    }
+    final db = await _dbHelper.database;
+    final result = await db.rawQuery('''
+      $_selectHistoryPrefix
+      WHERE h.user_id = ?
+      ORDER BY h.scanned_at DESC, h.id DESC
+    ''', [userId]);
 
     return result.map((map) => ScanHistoryItem.fromMap(map)).toList();
   }
@@ -51,6 +73,21 @@ class HistoryDao {
 
   Future<int> deleteAllHistory() async {
     final db = await _dbHelper.database;
-    return await db.delete('scan_history');
+    return await db.delete(
+      'scan_history',
+      where: 'user_id IS NULL',
+    );
+  }
+
+  Future<int> deleteAllHistoryForUser(int? userId) async {
+    if (userId == null) {
+      return deleteAllHistory();
+    }
+    final db = await _dbHelper.database;
+    return await db.delete(
+      'scan_history',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
   }
 }

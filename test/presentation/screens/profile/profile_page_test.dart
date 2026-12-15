@@ -404,7 +404,7 @@ void main() {
       )).called(1);
 
       expect(find.byType(SnackBar), findsOneWidget);
-      expect(find.text('Đã lưu hồ sơ vào SQLite thành công!'), findsOneWidget);
+      expect(find.text('Đã lưu hồ sơ thành công!'), findsOneWidget);
     });
 
     testWidgets('shows error SnackBar when saving profile fails in repository', (tester) async {
@@ -470,7 +470,7 @@ void main() {
       await tester.pumpAndSettle();
 
       verify(() => mockProfileRepo.clearUserProfile()).called(1);
-      expect(find.text('Đã xóa hồ sơ khỏi cơ sở dữ liệu!'), findsOneWidget);
+      expect(find.text('Đã xóa hồ sơ thành công!'), findsOneWidget);
     });
 
     testWidgets('canceling deletion dialog does not call clearUserProfile', (tester) async {

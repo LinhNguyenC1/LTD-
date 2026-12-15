@@ -408,5 +408,100 @@ void main() {
       expect(violations.first, contains('sugars'));
       expect(violations.first, contains('15.5'));
     });
+
+    test('lookupBarcode detects allergen from allergensTags even when ingredientsText is empty',
+        () async {
+      const barcode = '3017620422004';
+      fakeRepo.products[barcode] = CachedProduct(
+        id: 40,
+        barcode: barcode,
+        productName: 'Sữa hạt đóng hộp',
+        brand: 'NutriBrand',
+        ingredientsText: '',
+        allergensTags: const ['en:milk'],
+        isIncomplete: true,
+        missingFields: const ['ingredients_text'],
+        cachedAt: DateTime.now().toIso8601String(),
+      );
+
+      await profileRepo.saveUserProfile(
+        name: 'Người dị ứng sữa',
+        allergens: ['milk'],
+        nutritionTargets: {},
+      );
+
+      final success = await vm.lookupBarcode(barcode);
+      expect(success, isTrue);
+      expect(vm.allergenViolations, equals(['milk']));
+      expect(vm.isInsufficientData, isFalse);
+      expect(fakeHistory.insertedItems.last.evaluationStatus, 'VIOLATION');
+      expect(
+        fakeNotif.deliveredNotifications.any((n) => n.id == 100),
+        isTrue,
+      );
+      expect(
+        fakeNotif.deliveredNotifications.any((n) => n.id == 300),
+        isFalse,
+      );
+    });
+
+    test('lookupBarcode logs INSUFFICIENT_DATA and skips safe notification when product is incomplete',
+        () async {
+      const barcode = '8930000000457';
+      fakeRepo.products[barcode] = CachedProduct(
+        id: 41,
+        barcode: barcode,
+        productName: 'Thanh hạt thiếu dữ liệu',
+        brand: 'Hạt Sớm',
+        ingredientsText: null,
+        isIncomplete: true,
+        missingFields: const ['ingredients_text', 'nutriments'],
+        cachedAt: DateTime.now().toIso8601String(),
+      );
+
+      await profileRepo.saveUserProfile(
+        name: 'Người dùng test',
+        allergens: ['milk'],
+        nutritionTargets: {'sugars': 10.0},
+      );
+
+      final success = await vm.lookupBarcode(barcode);
+      expect(success, isTrue);
+      expect(vm.isInsufficientData, isTrue);
+      expect(vm.allergenViolations, isEmpty);
+      expect(vm.nutritionViolations, isEmpty);
+      expect(
+        fakeHistory.insertedItems.last.evaluationStatus,
+        'INSUFFICIENT_DATA',
+      );
+      expect(
+        fakeHistory.insertedItems.last.violationReasons,
+        contains('ingredients_text'),
+      );
+      expect(
+        fakeNotif.deliveredNotifications.any((n) => n.id == 300),
+        isFalse,
+      );
+      expect(
+        fakeNotif.deliveredNotifications.any((n) => n.id == 301),
+        isTrue,
+      );
+    });
+
+    test('lookupBarcode records activeUserId on inserted ScanHistoryItem',
+        () async {
+      const barcode = '8934567890456';
+      fakeRepo.products[barcode] = CachedProduct(
+        id: 50,
+        barcode: barcode,
+        productName: 'Bánh yến mạch nguyên bản',
+        ingredientsText: 'Yến mạch 70%',
+        cachedAt: DateTime.now().toIso8601String(),
+      );
+
+      final success = await vm.lookupBarcode(barcode, activeUserId: 7);
+      expect(success, isTrue);
+      expect(fakeHistory.insertedItems.last.userId, 7);
+    });
   });
 }

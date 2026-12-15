@@ -18,6 +18,7 @@ class Food {
   final String allergenWarning;
   final String scanDate;
   final String summaryTags;
+  final String? imageUrl;
 
   const Food({
     required this.id,
@@ -37,6 +38,7 @@ class Food {
     required this.allergenWarning,
     required this.scanDate,
     required this.summaryTags,
+    this.imageUrl,
   });
 }
 

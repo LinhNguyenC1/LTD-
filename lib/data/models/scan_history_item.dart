@@ -3,6 +3,7 @@ import 'food.dart';
 
 class ScanHistoryItem {
   final int? id;
+  final int? userId;
   final int productId;
   final String evaluationStatus;
   final String? violationReasons;
@@ -15,11 +16,14 @@ class ScanHistoryItem {
   final String? ingredientsText;
   final String? servingSize;
   final String? nutriscoreGrade;
+  final String? novaGroup;
+  final String? ecoscoreGrade;
   final bool isIncomplete;
   final Map<String, dynamic>? nutritionData;
 
   ScanHistoryItem({
     this.id,
+    this.userId,
     required this.productId,
     required this.evaluationStatus,
     this.violationReasons,
@@ -31,6 +35,8 @@ class ScanHistoryItem {
     this.ingredientsText,
     this.servingSize,
     this.nutriscoreGrade,
+    this.novaGroup,
+    this.ecoscoreGrade,
     this.isIncomplete = false,
     this.nutritionData,
   });
@@ -112,9 +118,14 @@ class ScanHistoryItem {
     final sugarText = _formatNutritionValue(['sugars', 'sugars_100g']);
     final saltText =
         _formatNutritionValue(['sodium', 'sodium_100g', 'salt', 'salt_100g']);
-    final novaVal = nutritionData?['nova-group'] ?? nutritionData?['nova'];
+    final novaVal = (novaGroup != null && novaGroup!.trim().isNotEmpty)
+        ? novaGroup!.trim()
+        : (nutritionData?['nova-group'] ?? nutritionData?['nova']);
     final novaText =
         novaVal != null ? novaVal.toString() : 'Chưa có dữ liệu';
+    final ecoText = (ecoscoreGrade != null && ecoscoreGrade!.trim().isNotEmpty)
+        ? ecoscoreGrade!.trim().toUpperCase()
+        : 'Chưa có dữ liệu';
     final reasonText = (violationReasons != null &&
             violationReasons!.trim().isNotEmpty)
         ? violationReasons!.trim()
@@ -142,7 +153,7 @@ class ScanHistoryItem {
       nutriScore: (nutriscoreGrade != null && nutriscoreGrade!.trim().isNotEmpty)
           ? nutriscoreGrade!.trim().toUpperCase()
           : 'Chưa có dữ liệu',
-      ecoScore: 'Chưa có dữ liệu',
+      ecoScore: ecoText,
       reason: reasonText,
       ingredients: (ingredientsText != null &&
               ingredientsText!.trim().isNotEmpty)
@@ -155,12 +166,14 @@ class ScanHistoryItem {
               : 'Không ghi nhận chất gây dị ứng theo hồ sơ.'),
       scanDate: formatScanDate(now: now),
       summaryTags: reasonText,
+      imageUrl: imageUrl,
     );
   }
 
   Map<String, dynamic> toMap() {
     return {
       if (id != null) 'id': id,
+      'user_id': userId,
       'product_id': productId,
       'evaluation_status': evaluationStatus,
       'violation_reasons': violationReasons,
@@ -182,8 +195,11 @@ class ScanHistoryItem {
       }
     }
 
+    final rawNova = map['nova_group']?.toString().trim();
+
     return ScanHistoryItem(
       id: map['id'] as int?,
+      userId: map['user_id'] as int?,
       productId: map['product_id'] as int,
       evaluationStatus: map['evaluation_status'] as String,
       violationReasons: map['violation_reasons'] as String?,
@@ -195,6 +211,8 @@ class ScanHistoryItem {
       ingredientsText: map['ingredients_text'] as String?,
       servingSize: map['serving_size'] as String?,
       nutriscoreGrade: map['nutriscore_grade'] as String?,
+      novaGroup: (rawNova != null && rawNova.isNotEmpty) ? rawNova : null,
+      ecoscoreGrade: map['ecoscore_grade'] as String?,
       isIncomplete: (map['is_incomplete'] as int? ?? 0) == 1,
       nutritionData: parsedNutrition,
     );

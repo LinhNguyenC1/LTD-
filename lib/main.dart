@@ -74,6 +74,57 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int tab = 0;
+  int? _lastSyncedUserId;
+  bool _hasSyncedInitialAuth = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    AuthViewModel? authVm;
+    try {
+      authVm = Provider.of<AuthViewModel?>(context);
+    } catch (_) {
+      authVm = null;
+    }
+
+    if (authVm == null || authVm.isLoading) return;
+
+    final user = authVm.currentUser;
+    final uid = user?.id;
+
+    if (!_hasSyncedInitialAuth || uid != _lastSyncedUserId) {
+      _hasSyncedInitialAuth = true;
+      _lastSyncedUserId = uid;
+
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        ProfileViewModel? profileVm;
+        HistoryViewModel? historyVm;
+        try {
+          profileVm = context.read<ProfileViewModel?>();
+        } catch (_) {}
+        try {
+          historyVm = context.read<HistoryViewModel?>();
+        } catch (_) {}
+
+        if (user != null && uid != null) {
+          if (profileVm != null && profileVm.activeUserId != uid) {
+            await profileVm.syncOnLogin(user);
+          }
+          if (historyVm != null) {
+            await historyVm.syncForUser(uid);
+          }
+        } else {
+          if (profileVm != null && profileVm.activeUserId != null) {
+            await profileVm.onLogout();
+          }
+          if (historyVm != null && historyVm.activeUserId != null) {
+            await historyVm.syncForUser(null);
+          }
+        }
+      });
+    }
+  }
 
   void openFoodDetail(Food food) {
     Navigator.push(

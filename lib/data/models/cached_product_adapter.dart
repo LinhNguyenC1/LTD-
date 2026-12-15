@@ -48,7 +48,19 @@ extension CachedProductAdapter on CachedProduct {
     }
 
     final sugarText = formatMetric(['sugars', 'sugars_100g'], 'g');
-    final saltText = formatMetric(['salt', 'salt_100g'], 'g');
+    final saltText =
+        formatMetric(['salt', 'salt_100g', 'sodium', 'sodium_100g'], 'g');
+    final novaText = (novaGroup != null && novaGroup!.trim().isNotEmpty)
+        ? novaGroup!.trim()
+        : 'Chưa có dữ liệu';
+    final nutriText =
+        (nutriscoreGrade != null && nutriscoreGrade!.trim().isNotEmpty)
+            ? nutriscoreGrade!.trim().toUpperCase()
+            : 'Chưa có dữ liệu';
+    final ecoText =
+        (ecoscoreGrade != null && ecoscoreGrade!.trim().isNotEmpty)
+            ? ecoscoreGrade!.trim().toUpperCase()
+            : 'Chưa có dữ liệu';
 
     final String warningText;
     if (allergenViolations.isNotEmpty) {
@@ -65,9 +77,11 @@ extension CachedProductAdapter on CachedProduct {
     } else if (nutritionViolations.isNotEmpty) {
       evalReason = nutritionViolations.join('; ');
     } else if (isIncomplete) {
-      evalReason = 'Sản phẩm chưa đủ dữ liệu chi tiết';
+      evalReason = missingFields.isNotEmpty
+          ? 'Thiếu dữ liệu (${missingFields.join(', ')}) nên chưa thể kết luận.'
+          : 'Sản phẩm chưa đủ dữ liệu chi tiết';
     } else {
-      evalReason = 'Đã lưu trong bộ nhớ máy';
+      evalReason = 'Đủ dữ liệu, không ghi nhận vi phạm tiêu chí trong hồ sơ.';
     }
 
     return Food(
@@ -80,9 +94,9 @@ extension CachedProductAdapter on CachedProduct {
       result: res,
       sugar: sugarText,
       salt: saltText,
-      nova: 'Chưa có dữ liệu',
-      nutriScore: nutriscoreGrade != null ? nutriscoreGrade!.toUpperCase() : 'Chưa có',
-      ecoScore: 'Chưa có dữ liệu',
+      nova: novaText,
+      nutriScore: nutriText,
+      ecoScore: ecoText,
       reason: evalReason,
       ingredients: ingredientsText ?? 'Chưa có thông tin thành phần',
       allergenWarning: warningText,
@@ -90,6 +104,7 @@ extension CachedProductAdapter on CachedProduct {
       summaryTags: nutriscoreGrade != null
           ? 'Nutri-Score ${nutriscoreGrade!.toUpperCase()}'
           : 'Đã lưu',
+      imageUrl: imageUrl,
     );
   }
 }

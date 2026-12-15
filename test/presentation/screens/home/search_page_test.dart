@@ -2,12 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
+import 'package:an_lanh/business_logic/viewmodels/profile_viewmodel.dart';
 import 'package:an_lanh/business_logic/viewmodels/search_viewmodel.dart';
 import 'package:an_lanh/data/models/cached_product.dart';
+import 'package:an_lanh/data/models/product_nutrition.dart';
+import 'package:an_lanh/data/models/user_profile.dart';
 import 'package:an_lanh/data/repositories/product_repository.dart';
+import 'package:an_lanh/data/repositories/profile_repository.dart';
 import 'package:an_lanh/presentation/screens/home/search_page.dart';
+import 'package:an_lanh/presentation/screens/product/detail_page.dart';
 
 class MockProductRepository extends Mock implements ProductRepository {}
+
+class MockProfileRepository extends Mock implements ProfileRepository {}
 
 void main() {
   late MockProductRepository mockRepo;
@@ -144,5 +151,67 @@ void main() {
 
     expect(searchViewModel.searchQuery, isEmpty);
     expect(searchViewModel.selectedFilter, equals('all'));
+  });
+
+  testWidgets('tapping product evaluates nutrition and allergen against profile before opening DetailPage',
+      (tester) async {
+    final productWithData = CachedProduct(
+      id: 1,
+      barcode: '8934567890123',
+      productName: 'Bánh yến mạch cacao',
+      brand: 'Mộc Hạt',
+      ingredientsText: 'Yến mạch 45%, đường, bột sữa 8%',
+      nutriscoreGrade: 'c',
+      novaGroup: '4',
+      ecoscoreGrade: 'b',
+      cachedAt: '2026-12-15',
+    );
+    final mockProfileRepo = MockProfileRepository();
+    when(() => mockProfileRepo.fetchUserProfile(any())).thenAnswer(
+      (_) async => UserProfile(
+        id: 1,
+        name: 'Linh',
+        allergens: const ['milk'],
+        nutritionTargets: const {'sugars': 10.0},
+        updatedAt: '2026-12-15',
+      ),
+    );
+    final profileVm = ProfileViewModel(profileRepository: mockProfileRepo);
+    await profileVm.loadProfile();
+    addTearDown(profileVm.dispose);
+
+    when(() => mockRepo.searchProducts(''))
+        .thenAnswer((_) async => [productWithData]);
+    when(() => mockRepo.getNutritionByProductId(1)).thenAnswer(
+      (_) async => ProductNutrition(
+        id: 1,
+        productId: 1,
+        nutritionData: {'sugars': 18.0, 'sodium': 0.42},
+      ),
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<SearchViewModel>.value(value: searchViewModel),
+          ChangeNotifierProvider<ProfileViewModel>.value(value: profileVm),
+        ],
+        child: const MaterialApp(home: SearchPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Bánh yến mạch cacao'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DetailPage), findsOneWidget);
+    expect(find.textContaining('Chứa thành phần dị ứng: milk'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -450));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Phát hiện chất gây dị ứng: milk'), findsOneWidget);
+    expect(find.text('18.0 g'), findsOneWidget);
+    expect(find.text('0.42 g'), findsOneWidget);
   });
 }

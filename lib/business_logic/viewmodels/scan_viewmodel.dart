@@ -35,6 +35,7 @@ class ScanViewModel extends ChangeNotifier {
   List<String> _nutritionViolations = [];
   String? _errorMessage;
   String? _lastScannedBarcode;
+  int? _lastActiveUserId;
   String _manualBarcode = '';
   bool _isInFlight = false;
 
@@ -65,6 +66,10 @@ class ScanViewModel extends ChangeNotifier {
   String? get lastScannedBarcode => _lastScannedBarcode;
   String get manualBarcode => _manualBarcode;
   bool get isInFlight => _isInFlight;
+  bool get isInsufficientData =>
+      _scannedProduct?.isIncomplete == true &&
+      _allergenViolations.isEmpty &&
+      _nutritionViolations.isEmpty;
 
   String? validateBarcode(String? value) {
     if (value == null || value.trim().isEmpty) {
@@ -99,6 +104,7 @@ class ScanViewModel extends ChangeNotifier {
     _status = ScanStatus.loading;
     _errorMessage = null;
     _lastScannedBarcode = clean;
+    _lastActiveUserId = activeUserId;
     notifyListeners();
 
     try {
@@ -129,6 +135,7 @@ class ScanViewModel extends ChangeNotifier {
       _allergenViolations = AllergyEvaluator.evaluate(
         userAllergens: userAllergens,
         ingredientsText: product.ingredientsText,
+        allergensTags: product.allergensTags,
       );
 
       if (_scannedNutrition != null) {
@@ -142,19 +149,28 @@ class ScanViewModel extends ChangeNotifier {
 
       final bool hasAllergenViolation = _allergenViolations.isNotEmpty;
       final bool hasNutritionViolation = _nutritionViolations.isNotEmpty;
+      final bool hasInsufficientData =
+          !hasAllergenViolation && !hasNutritionViolation && product.isIncomplete;
       final String evaluationStatus = hasAllergenViolation
           ? 'VIOLATION'
-          : (hasNutritionViolation ? 'WARNING' : 'SAFE');
+          : (hasNutritionViolation
+              ? 'WARNING'
+              : (hasInsufficientData ? 'INSUFFICIENT_DATA' : 'SAFE'));
       final String violationReasons = hasAllergenViolation
           ? 'Chứa chất dị ứng: ${_allergenViolations.join(', ')}'
           : (hasNutritionViolation
               ? _nutritionViolations.join('; ')
-              : 'Đủ dữ liệu, không ghi nhận vi phạm tiêu chí trong hồ sơ.');
+              : (hasInsufficientData
+                  ? (product.missingFields.isNotEmpty
+                      ? 'Thiếu dữ liệu (${product.missingFields.join(', ')}) nên chưa thể kết luận.'
+                      : 'Thiếu dữ liệu thành phần hoặc dinh dưỡng nên chưa thể kết luận.')
+                  : 'Đủ dữ liệu, không ghi nhận vi phạm tiêu chí trong hồ sơ.'));
 
       if (product.id != null) {
         try {
           await _historyDao.insertHistoryItem(
             ScanHistoryItem(
+              userId: activeUserId,
               productId: product.id!,
               evaluationStatus: evaluationStatus,
               violationReasons: violationReasons,
@@ -183,7 +199,7 @@ class ScanViewModel extends ChangeNotifier {
         );
       }
 
-      if (!hasAllergenViolation && !hasNutritionViolation) {
+      if (!hasAllergenViolation && !hasNutritionViolation && !hasInsufficientData) {
         await _notificationService
             .showSafeScanNotification(product.productName);
       }
@@ -225,7 +241,10 @@ class ScanViewModel extends ChangeNotifier {
 
   Future<void> retry() async {
     if (_lastScannedBarcode != null && _lastScannedBarcode!.isNotEmpty) {
-      await lookupBarcode(_lastScannedBarcode!);
+      await lookupBarcode(
+        _lastScannedBarcode!,
+        activeUserId: _lastActiveUserId,
+      );
     }
   }
 
