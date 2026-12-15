@@ -3,7 +3,6 @@ import 'dart:io' show File;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../../business_logic/rules/allergy_evaluator.dart';
 import '../../../business_logic/viewmodels/auth_viewmodel.dart';
 import '../../../business_logic/viewmodels/history_viewmodel.dart';
 import '../../../business_logic/viewmodels/profile_viewmodel.dart';
@@ -224,27 +223,8 @@ class _ScanPageState extends State<ScanPage>
       _barcodeError = null;
     });
 
-    ScanViewModel? vm;
-    try {
-      vm = context.read<ScanViewModel>();
-    } catch (_) {
-      vm = null;
-    }
-    vm ??= ScanViewModel();
-
-    int? activeUserId;
-    try {
-      activeUserId = context.read<ProfileViewModel>().activeUserId;
-    } catch (_) {
-      activeUserId = null;
-    }
-    if (activeUserId == null) {
-      try {
-        activeUserId = context.read<AuthViewModel>().currentUser?.id;
-      } catch (_) {
-        activeUserId = null;
-      }
-    }
+    final vm = _readScanViewModel();
+    final activeUserId = _readActiveUserId();
 
     try {
       final success = await vm.lookupBarcode(clean, activeUserId: activeUserId);
@@ -263,7 +243,10 @@ class _ScanPageState extends State<ScanPage>
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => LookupNotFoundPage(barcode: clean),
+            builder: (_) => LookupNotFoundPage(
+              barcode: clean,
+              onUseOcr: () => _switchMode(ScanMode.ingredientList),
+            ),
           ),
         );
       } else {
@@ -272,8 +255,9 @@ class _ScanPageState extends State<ScanPage>
           MaterialPageRoute(
             builder: (_) => LookupErrorPage(
               barcode: clean,
-              errorMessage: vm?.errorMessage,
+              errorMessage: vm.errorMessage,
               onRetry: () => _submitBarcode(clean),
+              onUseOcr: () => _switchMode(ScanMode.ingredientList),
             ),
           ),
         );
@@ -287,10 +271,78 @@ class _ScanPageState extends State<ScanPage>
             barcode: clean,
             errorMessage: 'Lỗi tra cứu: $e',
             onRetry: () => _submitBarcode(clean),
+            onUseOcr: () => _switchMode(ScanMode.ingredientList),
           ),
         ),
       );
     }
+  }
+
+  ScanViewModel _readScanViewModel() {
+    try {
+      return context.read<ScanViewModel>();
+    } catch (_) {
+      return ScanViewModel();
+    }
+  }
+
+  int? _readActiveUserId() {
+    try {
+      final id = context.read<ProfileViewModel>().activeUserId;
+      if (id != null) return id;
+    } catch (_) {}
+    try {
+      return context.read<AuthViewModel>().currentUser?.id;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Map<String, dynamic> _buildNutritionMap({
+    double? sugarVal,
+    double? saltVal,
+    double? caloriesVal,
+    double? proteinVal,
+    double? fatVal,
+    double? fiberVal,
+  }) {
+    final Map<String, dynamic> map = {};
+    if (sugarVal != null) map['sugars'] = sugarVal;
+    if (saltVal != null) {
+      map['salt'] = saltVal;
+      map['sodium'] = saltVal;
+    }
+    if (caloriesVal != null) map['calories'] = caloriesVal;
+    if (proteinVal != null) map['protein_min'] = proteinVal;
+    if (fatVal != null) map['total_fat'] = fatVal;
+    if (fiberVal != null) map['fiber'] = fiberVal;
+    return map;
+  }
+
+  Future<void> _saveAndOpenLabelFood({
+    required String productName,
+    String brand = 'Quét OCR nhãn',
+    String? ingredientsText,
+    String? servingSize,
+    Map<String, dynamic>? nutritionData,
+    String? imageUrl,
+  }) async {
+    final vm = _readScanViewModel();
+    final activeUserId = _readActiveUserId();
+    final food = await vm.evaluateAndSaveLabel(
+      productName: productName,
+      brand: brand,
+      ingredientsText: ingredientsText,
+      servingSize: servingSize,
+      nutritionData: nutritionData,
+      imageUrl: imageUrl,
+      activeUserId: activeUserId,
+    );
+    if (!mounted) return;
+    try {
+      context.read<HistoryViewModel>().loadHistory();
+    } catch (_) {}
+    widget.onOpenFood(food);
   }
 
   void _showScanFailedPrompt() {
@@ -360,7 +412,7 @@ class _ScanPageState extends State<ScanPage>
                           fontSize: 14,
                           color: primaryGreen)),
                   subtitle: const Text(
-                      'Ăn Lành sẽ đọc danh sách thành phần trực tiếp từ mặt sau bao bì',
+                      'Chụp nhãn thành phần và dinh dưỡng thay mã vạch, rồi lưu lịch sử như quét mã',
                       style: TextStyle(fontSize: 11, color: inkText)),
                   trailing:
                       const Icon(Icons.chevron_right, color: primaryGreen),
@@ -445,7 +497,7 @@ class _ScanPageState extends State<ScanPage>
               ),
               SizedBox(height: 8),
               Text(
-                '• Tab Thành phần: Chụp ảnh bảng thành phần trên bao bì hoặc nhập tay để kiểm tra dị ứng theo hồ sơ.',
+                '• Tab Thành phần: Chụp một ảnh gồm bảng thành phần và bảng dinh dưỡng, hoặc nhập tay để đối chiếu dị ứng và đường, muối theo hồ sơ.',
                 style: TextStyle(fontSize: 13, color: inkText, height: 1.4),
               ),
               SizedBox(height: 8),
@@ -488,23 +540,89 @@ class _ScanPageState extends State<ScanPage>
       }
     }
     if (!mounted) return;
+    final ocrNutrition = _buildNutritionMap(
+      sugarVal: ocrResult.sugarsPer100g,
+      saltVal: ocrResult.saltPer100g,
+      caloriesVal: ocrResult.caloriesPer100g,
+      proteinVal: ocrResult.proteinPer100g,
+      fatVal: ocrResult.fatPer100g,
+      fiberVal: ocrResult.fiberPer100g,
+    );
+    final hasExtractedIngredients =
+        ocrResult.ingredientsText?.trim().isNotEmpty ?? false;
+    final hasExtractedContent = ocrResult.isFromCloudAi &&
+        (hasExtractedIngredients || ocrNutrition.isNotEmpty);
+
+    if (hasExtractedContent) {
+      await _saveAndOpenLabelFood(
+        productName: ocrResult.productName ?? '',
+        brand: 'Quét OCR nhãn',
+        ingredientsText: ocrResult.ingredientsText,
+        servingSize: ocrResult.servingSize,
+        nutritionData: ocrNutrition,
+        imageUrl: imagePath,
+      );
+      return;
+    }
+
     _showIngredientInputSheet(
       capturedImagePath: imagePath,
       initialName: ocrResult.productName,
       initialIngredients: ocrResult.ingredientsText,
+      initialServingSize: ocrResult.servingSize,
+      initialSugar: ocrResult.sugarsPer100g,
+      initialSalt: ocrResult.saltPer100g,
+      ocrCalories: ocrResult.caloriesPer100g,
+      ocrProtein: ocrResult.proteinPer100g,
+      ocrFat: ocrResult.fatPer100g,
+      ocrFiber: ocrResult.fiberPer100g,
       extractedByAi: ocrResult.isFromCloudAi,
     );
+  }
+
+  double? _parseNumberInput(String raw) {
+    final normalized = raw.trim().replaceAll(',', '.');
+    if (normalized.isEmpty) return null;
+    final parsed = double.tryParse(normalized);
+    if (parsed == null || !parsed.isFinite || parsed < 0) return null;
+    return parsed;
   }
 
   void _showIngredientInputSheet({
     String? capturedImagePath,
     String? initialName,
     String? initialIngredients,
+    String? initialServingSize,
+    double? initialSugar,
+    double? initialSalt,
+    double? ocrCalories,
+    double? ocrProtein,
+    double? ocrFat,
+    double? ocrFiber,
     bool extractedByAi = false,
   }) {
     final nameController = TextEditingController(text: initialName ?? '');
     final ingredientsController =
         TextEditingController(text: initialIngredients ?? '');
+    final sugarController = TextEditingController(
+      text: initialSugar != null ? ProfileLabels.formatNumber(initialSugar) : '',
+    );
+    final saltController = TextEditingController(
+      text: initialSalt != null ? ProfileLabels.formatNumber(initialSalt) : '',
+    );
+    final List<String> extraNutritionNotes = [];
+    if (ocrCalories != null) {
+      extraNutritionNotes.add('Calo ${ProfileLabels.formatNumber(ocrCalories)} kcal');
+    }
+    if (ocrProtein != null) {
+      extraNutritionNotes.add('Đạm ${ProfileLabels.formatNumber(ocrProtein)} g');
+    }
+    if (ocrFat != null) {
+      extraNutritionNotes.add('Béo ${ProfileLabels.formatNumber(ocrFat)} g');
+    }
+    if (ocrFiber != null) {
+      extraNutritionNotes.add('Xơ ${ProfileLabels.formatNumber(ocrFiber)} g');
+    }
     String? errorMsg;
 
     showModalBottomSheet<void>(
@@ -546,7 +664,7 @@ class _ScanPageState extends State<ScanPage>
                       const SizedBox(height: 10),
                     ],
                     const Text(
-                      'Kiểm tra nhanh bảng thành phần',
+                      'Kiểm tra nhãn & dinh dưỡng',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
@@ -556,10 +674,10 @@ class _ScanPageState extends State<ScanPage>
                     const SizedBox(height: 6),
                     Text(
                       extractedByAi
-                          ? 'AI đã trích xuất nội dung từ ảnh. Vui lòng rà soát lại trước khi đối chiếu dị ứng.'
+                          ? 'Chưa đọc được rõ chữ trên ảnh vừa chụp. Bạn có thể chụp lại rõ hơn hoặc nhập từ ảnh bên trên.'
                           : capturedImagePath != null
-                              ? 'Ảnh đã được đính kèm. Nhập hoặc dán thành phần trên ảnh để đối chiếu dị ứng với hồ sơ của bạn.'
-                              : 'Nhập hoặc dán danh sách thành phần in trên bao bì để đối chiếu dị ứng với hồ sơ của bạn.',
+                              ? 'Ảnh đã đính kèm. Nhập thành phần cùng chỉ số đường, muối trên 100 g để chấm và lưu vào lịch sử.'
+                              : 'Nhập bảng thành phần và chỉ số dinh dưỡng trên 100 g để đối chiếu và lưu vào lịch sử.',
                       style: const TextStyle(fontSize: 12, color: subText),
                     ),
                     const SizedBox(height: 14),
@@ -575,7 +693,7 @@ class _ScanPageState extends State<ScanPage>
                     const SizedBox(height: 12),
                     TextField(
                       controller: ingredientsController,
-                      maxLines: 4,
+                      maxLines: 3,
                       decoration: InputDecoration(
                         labelText: 'Bảng thành phần',
                         hintText:
@@ -584,66 +702,84 @@ class _ScanPageState extends State<ScanPage>
                         border: const OutlineInputBorder(),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: sugarController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Đường g/100g',
+                              hintText: 'VD: 8,5',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: saltController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Muối g/100g',
+                              hintText: 'VD: 0,25',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (extraNutritionNotes.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Chỉ số đọc thêm trên 100 g: ${extraNutritionNotes.join(' · ')}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: primaryGreen,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     FilledButton.icon(
-                      onPressed: () {
+                      onPressed: () async {
                         final rawIng = ingredientsController.text.trim();
-                        if (rawIng.isEmpty) {
+                        final sugarVal = _parseNumberInput(sugarController.text);
+                        final saltVal = _parseNumberInput(saltController.text);
+                        final nutritionMap = _buildNutritionMap(
+                          sugarVal: sugarVal,
+                          saltVal: saltVal,
+                          caloriesVal: ocrCalories,
+                          proteinVal: ocrProtein,
+                          fatVal: ocrFat,
+                          fiberVal: ocrFiber,
+                        );
+                        if (rawIng.isEmpty && nutritionMap.isEmpty) {
                           setSheetState(() {
                             errorMsg = 'Vui lòng nhập nội dung thành phần';
                           });
                           return;
                         }
-                        ProfileViewModel? profileVm;
-                        try {
-                          profileVm = context.read<ProfileViewModel?>();
-                        } catch (_) {
-                          profileVm = null;
-                        }
-                        final allergens =
-                            profileVm?.profile?.allergens ?? const <String>[];
-                        final violations = AllergyEvaluator.evaluate(
-                          userAllergens: allergens,
-                          ingredientsText: rawIng,
-                        );
-                        final productName = nameController.text.trim().isNotEmpty
-                            ? nameController.text.trim()
-                            : 'Sản phẩm nhập thủ công';
-                        final hasViolation = violations.isNotEmpty;
-                        final violationLabels = violations
-                            .map(ProfileLabels.allergenLabel)
-                            .join(', ');
-                        final food = Food(
-                          id: 'manual_${DateTime.now().millisecondsSinceEpoch}',
-                          brand: 'Nhập từ bao bì',
-                          name: productName,
-                          weight: 'Theo bao bì',
-                          barcode: '',
-                          imageUrl: capturedImagePath,
-                          tone: hasViolation ? 'brown' : 'green',
-                          result: hasViolation ? Result.bad : Result.good,
-                          sugar: 'Chưa có dữ liệu',
-                          salt: 'Chưa có dữ liệu',
-                          nova: 'Chưa có dữ liệu',
-                          nutriScore: 'Chưa có dữ liệu',
-                          ecoScore: 'Chưa có dữ liệu',
-                          reason: hasViolation
-                              ? 'Phát hiện thành phần liên quan đến $violationLabels'
-                              : 'Không phát hiện chất gây dị ứng theo hồ sơ trong đoạn thành phần đã nhập.',
-                          ingredients: rawIng,
-                          allergenWarning: hasViolation
-                              ? 'Phát hiện chất gây dị ứng: $violationLabels'
-                              : 'Chưa phát hiện chất dị ứng theo hồ sơ',
-                          scanDate: 'Vừa nhập',
-                          summaryTags: hasViolation
-                              ? 'Phát hiện dị ứng'
-                              : 'Đã kiểm tra thành phần',
-                        );
+                        final productName = nameController.text.trim();
                         Navigator.pop(ctx);
-                        widget.onOpenFood(food);
+                        await _saveAndOpenLabelFood(
+                          productName: productName,
+                          brand: 'Nhập từ bao bì',
+                          ingredientsText: rawIng,
+                          servingSize: initialServingSize,
+                          nutritionData: nutritionMap,
+                          imageUrl: capturedImagePath,
+                        );
                       },
                       icon: const Icon(Icons.fact_check_outlined),
-                      label: const Text('Đối chiếu với hồ sơ ngay'),
+                      label: const Text('Đối chiếu & lưu lịch sử'),
                       style: FilledButton.styleFrom(
                         backgroundColor: primaryGreen,
                         minimumSize: const Size.fromHeight(48),
@@ -662,6 +798,8 @@ class _ScanPageState extends State<ScanPage>
     ).whenComplete(() {
       nameController.dispose();
       ingredientsController.dispose();
+      sugarController.dispose();
+      saltController.dispose();
     });
   }
 
@@ -1172,7 +1310,7 @@ class _ScanPageState extends State<ScanPage>
                             isManual
                                 ? 'Nhập dãy số mã vạch'
                                 : isIngredientMode
-                                    ? 'Giữ bảng thành phần rõ và đủ sáng'
+                                    ? 'Giữ nhãn thành phần & dinh dưỡng rõ sáng'
                                     : 'Giữ mã vạch rõ và đủ sáng',
                             style: const TextStyle(
                                 fontSize: 17, fontWeight: FontWeight.bold),
@@ -1182,7 +1320,7 @@ class _ScanPageState extends State<ScanPage>
                             isManual
                                 ? 'Hệ thống sẽ tra cứu thông tin sản phẩm trực tiếp từ số mã vạch.'
                                 : isIngredientMode
-                                    ? 'Ăn Lành sẽ tự động trích xuất thành phần từ ảnh camera.'
+                                    ? 'Chụp 1 ảnh gồm bảng thành phần và dinh dưỡng để đọc và đối chiếu cùng lúc.'
                                     : 'Ăn Lành sẽ đối chiếu mã với Open Food Facts để trả về kết quả.',
                             style:
                                 const TextStyle(fontSize: 12, color: subText),
@@ -1238,8 +1376,8 @@ class _ScanPageState extends State<ScanPage>
                                     ? (_isCapturingOcr
                                         ? 'Đang phân tích ảnh...'
                                         : _cameraInfo != null
-                                            ? 'Chụp & đọc thành phần'
-                                            : 'Nhập thành phần')
+                                            ? 'Chụp & đọc thành phần, dinh dưỡng'
+                                            : 'Nhập thành phần & dinh dưỡng')
                                     : isLookingUp
                                         ? 'Đang tra cứu...'
                                         : 'Tra cứu mã vạch',

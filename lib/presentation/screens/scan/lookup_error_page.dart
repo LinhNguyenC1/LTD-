@@ -6,6 +6,7 @@ class LookupErrorPage extends StatelessWidget {
   final String? errorMessage;
   final VoidCallback? onRetry;
   final VoidCallback? onGoHome;
+  final VoidCallback? onUseOcr;
 
   const LookupErrorPage({
     super.key,
@@ -13,6 +14,7 @@ class LookupErrorPage extends StatelessWidget {
     this.errorMessage,
     this.onRetry,
     this.onGoHome,
+    this.onUseOcr,
   });
 
   @override
@@ -143,6 +145,25 @@ class LookupErrorPage extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14)),
             ),
           ),
+          if (onUseOcr != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const Key('error_ocr_button'),
+              onPressed: () {
+                Navigator.pop(context);
+                onUseOcr?.call();
+              },
+              icon: const Icon(Icons.document_scanner_outlined),
+              label: const Text('Quét nhãn thành phần thay thế'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+                side: const BorderSide(color: primaryGreen),
+                foregroundColor: primaryGreen,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           OutlinedButton(
             onPressed: () {

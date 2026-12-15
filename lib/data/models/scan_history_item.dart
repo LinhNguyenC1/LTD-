@@ -44,8 +44,8 @@ class ScanHistoryItem {
   Result get evaluationResult {
     final status = evaluationStatus.trim().toUpperCase();
     if (status == 'VIOLATION') return Result.bad;
-    if (status == 'INSUFFICIENT_DATA' || isIncomplete) return Result.unknown;
     if (status == 'WARNING' || status == 'WARN') return Result.warn;
+    if (status == 'INSUFFICIENT_DATA' || isIncomplete) return Result.unknown;
     return Result.good;
   }
 

@@ -321,7 +321,8 @@ class CameraControllerManager(
 				bitmap
 			}
 
-			val file = File(context.cacheDir, "ocr_capture_${System.currentTimeMillis()}.jpg")
+			val captureDir = File(context.filesDir, "ocr_captures").apply { mkdirs() }
+			val file = File(captureDir, "ocr_capture_${System.currentTimeMillis()}.jpg")
 			FileOutputStream(file).use { fos ->
 				rotated?.compress(Bitmap.CompressFormat.JPEG, 90, fos)
 			}

@@ -11,11 +11,25 @@ import '../utils/profile_labels.dart';
 class AiIngredientOcrResult {
   final String? productName;
   final String? ingredientsText;
+  final String? servingSize;
+  final double? sugarsPer100g;
+  final double? saltPer100g;
+  final double? caloriesPer100g;
+  final double? proteinPer100g;
+  final double? fatPer100g;
+  final double? fiberPer100g;
   final bool isFromCloudAi;
 
   const AiIngredientOcrResult({
     this.productName,
     this.ingredientsText,
+    this.servingSize,
+    this.sugarsPer100g,
+    this.saltPer100g,
+    this.caloriesPer100g,
+    this.proteinPer100g,
+    this.fatPer100g,
+    this.fiberPer100g,
     required this.isFromCloudAi,
   });
 }
@@ -387,6 +401,21 @@ Câu hỏi: "$cleanQuestion"
     );
   }
 
+  static double? _tryParseDouble(dynamic value) {
+    if (value == null) return null;
+    if (value is num) {
+      final d = value.toDouble();
+      return (d.isFinite && d >= 0) ? d : null;
+    }
+    if (value is String) {
+      final match = RegExp(r'[0-9]+([.,][0-9]+)?').firstMatch(value);
+      if (match == null) return null;
+      final parsed = double.tryParse(match.group(0)!.replaceAll(',', '.'));
+      return (parsed != null && parsed.isFinite && parsed >= 0) ? parsed : null;
+    }
+    return null;
+  }
+
   static Future<AiIngredientOcrResult> extractIngredientsFromImage(
     File imageFile, {
     bool aiConsent = true,
@@ -408,11 +437,19 @@ Câu hỏi: "$cleanQuestion"
         'https://generativelanguage.googleapis.com/v1beta/models/$_defaultModel:generateContent?key=$key',
       );
       const prompt = '''
-Đọc ảnh nhãn bao bì thực phẩm này và trích xuất tên sản phẩm cùng toàn bộ danh sách thành phần.
+Đọc ảnh nhãn bao bì thực phẩm này (có thể gồm cả bảng thành phần lẫn bảng giá trị dinh dưỡng).
+Trích xuất cả hai phần trong một lần và quy đổi các chỉ số dinh dưỡng về trên 100 g hoặc 100 ml nếu có thể. Nếu nhãn chỉ ghi Natri/Sodium (mg), tự quy đổi sang muối bằng công thức salt_g = sodium_mg / 1000 * 2.5.
 Trả về duy nhất JSON hợp lệ không kèm markdown:
 {
   "product_name": "tên sản phẩm nếu thấy hoặc chuỗi rỗng",
-  "ingredients_text": "toàn bộ văn bản thành phần đọc được từ nhãn"
+  "ingredients_text": "toàn bộ văn bản thành phần đọc được từ nhãn hoặc chuỗi rỗng",
+  "serving_size": "khẩu phần ghi trên nhãn (VD: 100 g, 30 g) hoặc chuỗi rỗng",
+  "sugars_g_100g": số thực hoặc null,
+  "salt_g_100g": số thực hoặc null,
+  "calories_kcal_100g": số thực hoặc null,
+  "protein_g_100g": số thực hoặc null,
+  "fat_g_100g": số thực hoặc null,
+  "fiber_g_100g": số thực hoặc null
 }
 ''';
 
@@ -440,7 +477,7 @@ Trả về duy nhất JSON hợp lệ không kèm markdown:
               }
             }),
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
@@ -456,9 +493,18 @@ Trả về duy nhất JSON hợp lệ không kèm markdown:
           if (parsed is Map) {
             final name = parsed['product_name']?.toString().trim();
             final ing = parsed['ingredients_text']?.toString().trim();
+            final serving = parsed['serving_size']?.toString().trim();
             return AiIngredientOcrResult(
               productName: (name != null && name.isNotEmpty) ? name : null,
               ingredientsText: (ing != null && ing.isNotEmpty) ? ing : null,
+              servingSize:
+                  (serving != null && serving.isNotEmpty) ? serving : null,
+              sugarsPer100g: _tryParseDouble(parsed['sugars_g_100g']),
+              saltPer100g: _tryParseDouble(parsed['salt_g_100g']),
+              caloriesPer100g: _tryParseDouble(parsed['calories_kcal_100g']),
+              proteinPer100g: _tryParseDouble(parsed['protein_g_100g']),
+              fatPer100g: _tryParseDouble(parsed['fat_g_100g']),
+              fiberPer100g: _tryParseDouble(parsed['fiber_g_100g']),
               isFromCloudAi: true,
             );
           }

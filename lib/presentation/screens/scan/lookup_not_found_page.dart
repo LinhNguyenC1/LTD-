@@ -4,11 +4,13 @@ import '../../../core/theme/app_theme.dart';
 class LookupNotFoundPage extends StatelessWidget {
   final String barcode;
   final VoidCallback? onGoHome;
+  final VoidCallback? onUseOcr;
 
   const LookupNotFoundPage({
     super.key,
     this.barcode = '8930000000999',
     this.onGoHome,
+    this.onUseOcr,
   });
 
   @override
@@ -114,7 +116,7 @@ class LookupNotFoundPage extends StatelessWidget {
                           TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                   SizedBox(height: 6),
                   Text(
-                    'Kiểm tra mã trên bao bì và quét lại trong điều kiện đủ sáng. Nếu mã đúng, sản phẩm có thể chưa có trong nguồn dữ liệu dự kiến.',
+                    'Chụp mặt sau bao bì bằng chế độ OCR để đọc bảng thành phần và dinh dưỡng thay cho mã vạch, hoặc kiểm tra mã và quét lại trong điều kiện đủ sáng.',
                     style: TextStyle(fontSize: 13, color: subText),
                   ),
                 ],
@@ -123,18 +125,47 @@ class LookupNotFoundPage extends StatelessWidget {
           ),
           const SizedBox(height: 24),
 
-          FilledButton.icon(
-            key: const Key('not_found_rescan_button'),
-            onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('Quét lại mã vạch'),
-            style: FilledButton.styleFrom(
-              backgroundColor: primaryGreen,
-              minimumSize: const Size.fromHeight(52),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
+          if (onUseOcr != null) ...[
+            FilledButton.icon(
+              key: const Key('not_found_ocr_button'),
+              onPressed: () {
+                Navigator.pop(context);
+                onUseOcr?.call();
+              },
+              icon: const Icon(Icons.document_scanner_outlined),
+              label: const Text('Quét nhãn sản phẩm (OCR)'),
+              style: FilledButton.styleFrom(
+                backgroundColor: primaryGreen,
+                minimumSize: const Size.fromHeight(52),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
             ),
-          ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const Key('not_found_rescan_button'),
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('Quét lại mã vạch'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
+          ] else
+            FilledButton.icon(
+              key: const Key('not_found_rescan_button'),
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('Quét lại mã vạch'),
+              style: FilledButton.styleFrom(
+                backgroundColor: primaryGreen,
+                minimumSize: const Size.fromHeight(52),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+              ),
+            ),
           const SizedBox(height: 10),
           OutlinedButton(
             onPressed: () {
