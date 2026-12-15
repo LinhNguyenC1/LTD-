@@ -162,5 +162,25 @@ void main() {
 			expect(reply.providerName, contains('Gemini'));
 			expect(reply.text, contains('Coca-Cola Classic'));
 		});
+
+		test('askAboutProduct stays offline when aiConsent is false even with key', () async {
+			var calledNetwork = false;
+			final mockClient = MockClient((request) async {
+				calledNetwork = true;
+				return http.Response('{}', 200);
+			});
+
+			final reply = await AiService.askAboutProduct(
+				food: cocaFood,
+				question: 'Có hợp tập gym không?',
+				aiConsent: false,
+				client: mockClient,
+				customApiKey: 'test-fake-key',
+			);
+
+			expect(calledNetwork, isFalse);
+			expect(reply.isFromCloudAi, isFalse);
+			expect(reply.providerName, contains('Offline'));
+		});
 	});
 }

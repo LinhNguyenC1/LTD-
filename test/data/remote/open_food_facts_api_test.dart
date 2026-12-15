@@ -319,5 +319,36 @@ void main() {
         expect(response.product!.ecoscoreGrade, isNull);
       }
     });
+
+    test('searchProducts parses remote search list and skips entries without code', () async {
+      final mockClient = MockClient((request) async {
+        expect(request.url.path, ApiConstants.searchEndpoint);
+        expect(request.url.queryParameters['search_terms'], 'nutella');
+        final body = jsonEncode({
+          'products': [
+            {
+              'code': '3017620422003',
+              'product_name_vi': 'Bơ hạt phỉ Nutella',
+              'brands': 'Ferrero',
+              'nutriments': {'sugars_100g': 56.3},
+            },
+            {
+              'code': '',
+              'product_name': 'Invalid No Code',
+            },
+          ],
+        });
+        return http.Response(body, 200, headers: {'content-type': 'application/json'});
+      });
+
+      final api = OpenFoodFactsApi(client: mockClient);
+      final res = await api.searchProducts('nutella');
+
+      expect(res.hasError, isFalse);
+      expect(res.items.length, 1);
+      expect(res.items.first.product.barcode, '3017620422003');
+      expect(res.items.first.product.productName, 'Bơ hạt phỉ Nutella');
+      expect(res.items.first.nutrition?.nutritionData['sugars'], 56.3);
+    });
   });
 }

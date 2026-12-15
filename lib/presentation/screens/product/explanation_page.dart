@@ -545,6 +545,7 @@ class _AiChatModalState extends State<_AiChatModal> {
       food: widget.food,
       question: question,
       profile: widget.profile,
+      aiConsent: AiService.cloudAiConsent,
     );
     if (!mounted) return;
     setState(() {
@@ -552,6 +553,94 @@ class _AiChatModalState extends State<_AiChatModal> {
       _providerLabel = reply.providerName;
       _messages.add({'sender': 'ai', 'text': reply.text});
     });
+  }
+
+  Future<void> _openAiSettingsDialog() async {
+    final controller = TextEditingController(text: AiService.activeApiKey);
+    bool consent = AiService.cloudAiConsent;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.auto_awesome, color: primaryGreen, size: 22),
+                  SizedBox(width: 8),
+                  Text('Cấu hình Trợ lý AI', style: TextStyle(fontSize: 16)),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Nhập Google Gemini API Key để trả lời nâng cao. Nếu để trống hoặc tắt đồng ý, trợ lý sẽ chạy hoàn toàn offline trên máy.',
+                    style: TextStyle(fontSize: 12, color: subText),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: controller,
+                    decoration: const InputDecoration(
+                      labelText: 'Gemini API Key',
+                      hintText: 'AIzaSy...',
+                      border: OutlineInputBorder(),
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    activeColor: primaryGreen,
+                    value: consent,
+                    title: const Text(
+                      'Cho phép gửi câu hỏi và nhãn sản phẩm tới Gemini AI',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onChanged: (val) {
+                      setDialogState(() {
+                        consent = val ?? false;
+                      });
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogCtx, false),
+                  child: const Text('Đóng'),
+                ),
+                ElevatedButton(
+                  style:
+                      ElevatedButton.styleFrom(backgroundColor: primaryGreen),
+                  onPressed: () async {
+                    await AiService.saveUserApiKey(controller.text.trim());
+                    await AiService.saveCloudAiConsent(consent);
+                    if (dialogCtx.mounted) {
+                      Navigator.pop(dialogCtx, true);
+                    }
+                  },
+                  child: const Text('Lưu',
+                      style: TextStyle(color: Colors.white)),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    controller.dispose();
+    if (saved == true && mounted) {
+      setState(() {
+        _providerLabel =
+            (AiService.cloudAiConsent && AiService.activeApiKey.isNotEmpty)
+                ? 'Google Gemini 2.5 Flash'
+                : 'Trợ lý Ăn Lành (Offline)';
+      });
+    }
   }
 
   void _sendMessage() {
@@ -613,6 +702,20 @@ class _AiChatModalState extends State<_AiChatModal> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11, color: subText)),
                     ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: _openAiSettingsDialog,
+                  tooltip: 'Cấu hình Gemini AI Key',
+                  icon: Icon(
+                    AiService.activeApiKey.isNotEmpty &&
+                            AiService.cloudAiConsent
+                        ? Icons.auto_awesome
+                        : Icons.key_outlined,
+                    color: AiService.activeApiKey.isNotEmpty &&
+                            AiService.cloudAiConsent
+                        ? primaryGreen
+                        : subText,
                   ),
                 ),
                 IconButton(

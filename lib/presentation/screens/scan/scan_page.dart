@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../business_logic/rules/allergy_evaluator.dart';
 import '../../../business_logic/viewmodels/auth_viewmodel.dart';
 import '../../../business_logic/viewmodels/history_viewmodel.dart';
 import '../../../business_logic/viewmodels/profile_viewmodel.dart';
 import '../../../business_logic/viewmodels/scan_viewmodel.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/profile_labels.dart';
 import '../../../core/validators/barcode_validator.dart';
 import '../../../data/models/cached_product_adapter.dart';
 import '../../../data/models/food.dart';
@@ -59,8 +61,13 @@ class _ScanPageState extends State<ScanPage>
         _barcodeError = 'Vui lòng nhập mã vạch';
       });
       if (scanMode != ScanMode.manualInput && mounted) {
+        setState(() => scanMode = ScanMode.manualInput);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Vui lòng nhập mã vạch')),
+          const SnackBar(
+            content: Text(
+              'Camera quét trực tiếp chưa được gắn module phần cứng. Vui lòng nhập số mã vạch.',
+            ),
+          ),
         );
       }
       return;
@@ -275,11 +282,203 @@ class _ScanPageState extends State<ScanPage>
     );
   }
 
+  void _showScanHelpSheet() {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      backgroundColor: Colors.white,
+      builder: (ctx) {
+        return const Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Hướng dẫn tra cứu sản phẩm',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: inkText,
+                ),
+              ),
+              SizedBox(height: 12),
+              Text(
+                '• Tab Nhập số: Gõ dãy 8, 12 hoặc 13 chữ số in dưới mã vạch để tra cứu trực tiếp từ Open Food Facts.',
+                style: TextStyle(fontSize: 13, color: inkText, height: 1.4),
+              ),
+              SizedBox(height: 8),
+              Text(
+                '• Tab Thành phần: Hỗ trợ nhập hoặc dán trực tiếp bảng thành phần từ bao bì để kiểm tra dị ứng theo hồ sơ.',
+                style: TextStyle(fontSize: 13, color: inkText, height: 1.4),
+              ),
+              SizedBox(height: 8),
+              Text(
+                '• Lưu ý thiết bị: Bản hiện tại chưa tích hợp driver camera quét tự động, dữ liệu sản phẩm đã quét được lưu đệm offline trên máy.',
+                style: TextStyle(fontSize: 12, color: subText, height: 1.4),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showIngredientInputSheet() {
+    final nameController = TextEditingController();
+    final ingredientsController = TextEditingController();
+    String? errorMsg;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      backgroundColor: Colors.white,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 20,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Kiểm tra nhanh bảng thành phần',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                        color: inkText,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Nhập hoặc dán danh sách thành phần in trên bao bì để đối chiếu dị ứng với hồ sơ của bạn.',
+                      style: TextStyle(fontSize: 12, color: subText),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Tên sản phẩm',
+                        hintText: 'VD: Sữa hạt óc chó',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: ingredientsController,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        labelText: 'Bảng thành phần',
+                        hintText:
+                            'VD: Nước, hạt óc chó 10%, bột sữa tách kem, đường...',
+                        errorText: errorMsg,
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: () {
+                        final rawIng = ingredientsController.text.trim();
+                        if (rawIng.isEmpty) {
+                          setSheetState(() {
+                            errorMsg = 'Vui lòng nhập nội dung thành phần';
+                          });
+                          return;
+                        }
+                        ProfileViewModel? profileVm;
+                        try {
+                          profileVm = context.read<ProfileViewModel?>();
+                        } catch (_) {
+                          profileVm = null;
+                        }
+                        final allergens =
+                            profileVm?.profile?.allergens ?? const <String>[];
+                        final violations = AllergyEvaluator.evaluate(
+                          userAllergens: allergens,
+                          ingredientsText: rawIng,
+                        );
+                        final productName = nameController.text.trim().isNotEmpty
+                            ? nameController.text.trim()
+                            : 'Sản phẩm nhập thủ công';
+                        final hasViolation = violations.isNotEmpty;
+                        final violationLabels = violations
+                            .map(ProfileLabels.allergenLabel)
+                            .join(', ');
+                        final food = Food(
+                          id: 'manual_${DateTime.now().millisecondsSinceEpoch}',
+                          brand: 'Nhập từ bao bì',
+                          name: productName,
+                          weight: 'Theo bao bì',
+                          barcode: '',
+                          tone: hasViolation ? 'brown' : 'green',
+                          result: hasViolation ? Result.bad : Result.good,
+                          sugar: 'Chưa có dữ liệu',
+                          salt: 'Chưa có dữ liệu',
+                          nova: 'Chưa có dữ liệu',
+                          nutriScore: 'Chưa có dữ liệu',
+                          ecoScore: 'Chưa có dữ liệu',
+                          reason: hasViolation
+                              ? 'Phát hiện thành phần liên quan đến $violationLabels'
+                              : 'Không phát hiện chất gây dị ứng theo hồ sơ trong đoạn thành phần đã nhập.',
+                          ingredients: rawIng,
+                          allergenWarning: hasViolation
+                              ? 'Phát hiện chất gây dị ứng: $violationLabels'
+                              : 'Chưa phát hiện chất dị ứng theo hồ sơ',
+                          scanDate: 'Vừa nhập',
+                          summaryTags: hasViolation
+                              ? 'Phát hiện dị ứng'
+                              : 'Đã kiểm tra thành phần',
+                        );
+                        Navigator.pop(ctx);
+                        widget.onOpenFood(food);
+                      },
+                      icon: const Icon(Icons.fact_check_outlined),
+                      label: const Text('Đối chiếu với hồ sơ ngay'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: primaryGreen,
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    ).whenComplete(() {
+      nameController.dispose();
+      ingredientsController.dispose();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final isIngredientMode = scanMode == ScanMode.ingredientList;
     final isFailed = scanMode == ScanMode.barcodeFailed;
     final isManual = scanMode == ScanMode.manualInput;
+    bool isLookingUp = false;
+    try {
+      isLookingUp = Provider.of<ScanViewModel?>(context)?.isLoading ?? false;
+    } catch (_) {
+      isLookingUp = false;
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -291,7 +490,8 @@ class _ScanPageState extends State<ScanPage>
         elevation: 0,
         actions: [
           IconButton(
-            onPressed: () {},
+            onPressed: _showScanHelpSheet,
+            tooltip: 'Hướng dẫn quét',
             icon: const Icon(Icons.help_outline, color: primaryGreen),
           )
         ],
@@ -349,7 +549,7 @@ class _ScanPageState extends State<ScanPage>
               // Camera View Area or Manual Input Area
               Expanded(
                 child: isManual
-                    ? _buildManualInputView()
+                    ? _buildManualInputView(isLookingUp: isLookingUp)
                     : LayoutBuilder(
                         builder: (context, camConstraints) {
                           final double vfHeight = (camConstraints.maxHeight -
@@ -360,22 +560,30 @@ class _ScanPageState extends State<ScanPage>
                           return Stack(
                             alignment: Alignment.center,
                             children: [
-                              // Camera Background Simulation
+                              // Camera Viewfinder Area (offline-safe without external image fetch)
                               Container(
                                 width: double.infinity,
-                                color: const Color(0xFF3B4438),
-                                child: Image.network(
-                                  'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=800&q=80',
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => const Center(
-                                    child: Icon(Icons.camera_alt,
-                                        size: 64, color: Colors.white54),
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Color(0xFF28362B),
+                                      Color(0xFF162019),
+                                    ],
+                                  ),
+                                ),
+                                child: const Center(
+                                  child: Icon(
+                                    Icons.qr_code_scanner,
+                                    size: 56,
+                                    color: Colors.white24,
                                   ),
                                 ),
                               ),
                               Container(
                                   color:
-                                      Colors.black.withAlpha(flashOn ? 30 : 100)),
+                                      Colors.black.withAlpha(flashOn ? 10 : 75)),
 
                               // Mode Badge Banner
                               Positioned(
@@ -513,6 +721,15 @@ class _ScanPageState extends State<ScanPage>
                                         ElevatedButton.icon(
                                           onPressed: () {
                                             setState(() => flashOn = !flashOn);
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                              const SnackBar(
+                                                duration: Duration(seconds: 2),
+                                                content: Text(
+                                                  'Chưa gắn module camera phần cứng để bật đèn flash thật.',
+                                                ),
+                                              ),
+                                            );
                                           },
                                           icon: Icon(
                                               flashOn
@@ -617,77 +834,53 @@ class _ScanPageState extends State<ScanPage>
                           ),
                           const SizedBox(height: 12),
 
-                          // Action Simulation Buttons
-                          Row(
-                            children: [
-                              Expanded(
-                                child: FilledButton.icon(
-                                  key: const Key('scan_preview_sample_button'),
-                                  onPressed: () => _submitBarcode(
-                                      barcodeController.text.trim()),
-                                  icon: const Icon(Icons.check_circle_outline,
-                                      size: 18),
-                                  label: const Text(
-                                    'Tra cứu mã vạch',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold),
-                                  ),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: primaryGreen,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 12),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              OutlinedButton(
-                                onPressed: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => LookupErrorPage(
-                                      barcode: barcodeController.text.trim(),
-                                      onRetry: () => _submitBarcode(
+                          // Action Controls
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              key: const Key('scan_preview_sample_button'),
+                              onPressed: isLookingUp
+                                  ? null
+                                  : isIngredientMode
+                                      ? _showIngredientInputSheet
+                                      : () => _submitBarcode(
                                           barcodeController.text.trim()),
+                              icon: isLookingUp && !isIngredientMode
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Icon(
+                                      isIngredientMode
+                                          ? Icons.edit_note
+                                          : Icons.check_circle_outline,
+                                      size: 18,
                                     ),
-                                  ),
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 12),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                child: const Text('Lỗi kết nối',
-                                    style: TextStyle(fontSize: 11)),
+                              label: Text(
+                                isIngredientMode
+                                    ? 'Nhập thành phần'
+                                    : isLookingUp
+                                        ? 'Đang tra cứu...'
+                                        : 'Tra cứu mã vạch',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold),
                               ),
-                              const SizedBox(width: 4),
-                              OutlinedButton(
-                                onPressed: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => LookupNotFoundPage(
-                                      barcode: barcodeController.text.trim(),
-                                    ),
-                                  ),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: primaryGreen,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 13),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 12),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                child: const Text('Không thấy',
-                                    style: TextStyle(fontSize: 11)),
                               ),
-                            ],
+                            ),
                           )
                         ],
                       ),
@@ -753,7 +946,7 @@ class _ScanPageState extends State<ScanPage>
     );
   }
 
-  Widget _buildManualInputView() {
+  Widget _buildManualInputView({bool isLookingUp = false}) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -819,11 +1012,21 @@ class _ScanPageState extends State<ScanPage>
           // Submit Button
           FilledButton.icon(
             key: const Key('scan_manual_submit_button'),
-            onPressed: () => _submitBarcode(barcodeController.text),
-            icon: const Icon(Icons.search, size: 20),
-            label: const Text(
-              'Tra cứu ngay',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            onPressed:
+                isLookingUp ? null : () => _submitBarcode(barcodeController.text),
+            icon: isLookingUp
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.search, size: 20),
+            label: Text(
+              isLookingUp ? 'Đang tra cứu...' : 'Tra cứu ngay',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
             ),
             style: FilledButton.styleFrom(
               backgroundColor: primaryGreen,
@@ -835,7 +1038,7 @@ class _ScanPageState extends State<ScanPage>
           ),
           const SizedBox(height: 24),
 
-          // Preset Simulation Chips
+          // Preset Product Chips
           const Text('Hoặc chọn nhanh mã sản phẩm mẫu:',
               style: TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w600, color: inkText)),
@@ -849,60 +1052,56 @@ class _ScanPageState extends State<ScanPage>
                 avatar: const Icon(Icons.local_drink, size: 16, color: primaryGreen),
                 label: const Text('Coca-Cola (5449000000996)',
                     style: TextStyle(fontSize: 12)),
-                onPressed: () {
-                  setState(() {
-                    barcodeController.text = '5449000000996';
-                  });
-                  _submitBarcode('5449000000996');
-                },
+                onPressed: isLookingUp
+                    ? null
+                    : () {
+                        setState(() {
+                          barcodeController.text = '5449000000996';
+                        });
+                        _submitBarcode('5449000000996');
+                      },
               ),
               ActionChip(
                 key: const Key('chip_simulation_nutella'),
                 avatar: const Icon(Icons.cookie_outlined, size: 16, color: primaryGreen),
                 label: const Text('Nutella (3017620422003)',
                     style: TextStyle(fontSize: 12)),
-                onPressed: () {
-                  setState(() {
-                    barcodeController.text = '3017620422003';
-                  });
-                  _submitBarcode('3017620422003');
-                },
+                onPressed: isLookingUp
+                    ? null
+                    : () {
+                        setState(() {
+                          barcodeController.text = '3017620422003';
+                        });
+                        _submitBarcode('3017620422003');
+                      },
               ),
               ActionChip(
                 key: const Key('chip_simulation_cacao'),
                 avatar: const Icon(Icons.bakery_dining_outlined, size: 16, color: primaryGreen),
                 label: const Text('Bánh cacao (8934567890123)',
                     style: TextStyle(fontSize: 12)),
-                onPressed: () {
-                  setState(() {
-                    barcodeController.text = '8934567890123';
-                  });
-                  _submitBarcode('8934567890123');
-                },
+                onPressed: isLookingUp
+                    ? null
+                    : () {
+                        setState(() {
+                          barcodeController.text = '8934567890123';
+                        });
+                        _submitBarcode('8934567890123');
+                      },
               ),
               ActionChip(
                 key: const Key('chip_simulation_original'),
                 avatar: const Icon(Icons.grass, size: 16, color: primaryGreen),
                 label: const Text('Bánh nguyên bản (8934567890456)',
                     style: TextStyle(fontSize: 12)),
-                onPressed: () {
-                  setState(() {
-                    barcodeController.text = '8934567890456';
-                  });
-                  _submitBarcode('8934567890456');
-                },
-              ),
-              ActionChip(
-                key: const Key('chip_simulation_404'),
-                avatar: const Icon(Icons.error_outline, size: 16, color: Colors.orange),
-                label: const Text('404 test (0000000000000)',
-                    style: TextStyle(fontSize: 12)),
-                onPressed: () {
-                  setState(() {
-                    barcodeController.text = '0000000000000';
-                  });
-                  _submitBarcode('0000000000000');
-                },
+                onPressed: isLookingUp
+                    ? null
+                    : () {
+                        setState(() {
+                          barcodeController.text = '8934567890456';
+                        });
+                        _submitBarcode('8934567890456');
+                      },
               ),
             ],
           ),

@@ -116,7 +116,7 @@ void main() {
       expect(find.byKey(const Key('chip_simulation_nutella')), findsOneWidget);
       expect(find.byKey(const Key('chip_simulation_cacao')), findsOneWidget);
       expect(find.byKey(const Key('chip_simulation_original')), findsOneWidget);
-      expect(find.byKey(const Key('chip_simulation_404')), findsOneWidget);
+      expect(find.byKey(const Key('chip_simulation_404')), findsNothing);
     });
 
     testWidgets('displays validation error when submitting invalid barcode', (tester) async {
@@ -151,14 +151,15 @@ void main() {
       expect(openedFood!.barcode, '8934567890456');
     });
 
-    testWidgets('tapping 404 test chip navigates to LookupNotFoundPage with dynamic barcode and rescan button', (tester) async {
+    testWidgets('submitting unknown barcode navigates to LookupNotFoundPage with dynamic barcode and rescan button', (tester) async {
       await tester.pumpWidget(buildTestWidget());
       await tester.pump(const Duration(milliseconds: 100));
 
       await tester.tap(find.text('Nhập số'));
       await tester.pump(const Duration(milliseconds: 300));
 
-      await tester.tap(find.byKey(const Key('chip_simulation_404')));
+      await tester.enterText(find.byKey(const Key('scan_barcode_input_field')), '0000000000000');
+      await tester.tap(find.byKey(const Key('scan_manual_submit_button')));
       // Allow async lookup to complete
       await tester.pump();
       // Pump transition animation to LookupNotFoundPage

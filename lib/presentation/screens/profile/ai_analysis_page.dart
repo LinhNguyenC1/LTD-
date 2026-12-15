@@ -91,11 +91,23 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
 						onPressed: () => Navigator.pop(ctx, false),
 						child: const Text('Đóng'),
 					),
+					if (AiService.activeApiKey.isNotEmpty)
+						TextButton(
+							onPressed: () async {
+								await AiService.saveUserApiKey(null);
+								if (ctx.mounted) {
+									Navigator.pop(ctx, true);
+								}
+							},
+							child: const Text('Xóa key', style: TextStyle(color: Color(0xFFB23A2B))),
+						),
 					ElevatedButton(
 						style: ElevatedButton.styleFrom(backgroundColor: primaryGreen),
-						onPressed: () {
-							AiService.userApiKey = controller.text.trim();
-							Navigator.pop(ctx, true);
+						onPressed: () async {
+							await AiService.saveUserApiKey(controller.text.trim());
+							if (ctx.mounted) {
+								Navigator.pop(ctx, true);
+							}
 						},
 						child: const Text('Lưu & Phân tích', style: TextStyle(color: Colors.white)),
 					),

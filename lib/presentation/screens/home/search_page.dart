@@ -5,6 +5,7 @@ import '../../../business_logic/viewmodels/search_viewmodel.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/cached_product.dart';
 import '../../../data/models/cached_product_adapter.dart';
+import '../../../data/remote/open_food_facts_api.dart';
 import '../../widgets/pack_widget.dart';
 import '../product/detail_page.dart';
 
@@ -58,6 +59,180 @@ class _SearchPageState extends State<SearchPage> {
       MaterialPageRoute(
         builder: (_) => DetailPage(food: evaluatedFood),
       ),
+    );
+  }
+
+  Future<void> _openOnlineProductDetail(
+    BuildContext context,
+    SearchViewModel searchVm,
+    OffSearchItem item,
+  ) async {
+    ProfileViewModel? profileVm;
+    try {
+      profileVm = context.read<ProfileViewModel?>();
+    } catch (_) {
+      profileVm = null;
+    }
+
+    final evaluatedFood = await searchVm.buildEvaluatedFoodFromOnline(
+      item,
+      profile: profileVm?.profile,
+    );
+    if (!context.mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DetailPage(food: evaluatedFood),
+      ),
+    );
+  }
+
+  Widget _buildOnlineSearchSection(
+    BuildContext context,
+    SearchViewModel searchVm,
+  ) {
+    final query = _searchController.text.trim();
+    if (query.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          key: const Key('search_online_button'),
+          onPressed:
+              searchVm.isSearchingOnline ? null : () => searchVm.searchOnline(),
+          icon: searchVm.isSearchingOnline
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: primaryGreen,
+                  ),
+                )
+              : const Icon(Icons.cloud_outlined, color: primaryGreen),
+          label: Text(
+            searchVm.isSearchingOnline
+                ? 'Đang tìm trên Open Food Facts...'
+                : 'Tìm "$query" trên Open Food Facts',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: primaryGreen,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          style: OutlinedButton.styleFrom(
+            side: const BorderSide(color: primaryGreen),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          ),
+        ),
+        if (searchVm.onlineErrorMessage != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFCEAE6),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              searchVm.onlineErrorMessage!,
+              style: const TextStyle(fontSize: 12, color: Color(0xFFB23A2B)),
+            ),
+          ),
+        ],
+        if (searchVm.hasSearchedOnline &&
+            searchVm.onlineErrorMessage == null &&
+            searchVm.onlineResults.isEmpty) ...[
+          const SizedBox(height: 10),
+          const Text(
+            'Không tìm thấy thêm sản phẩm trên Open Food Facts.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: subText),
+          ),
+        ],
+        if (searchVm.onlineResults.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Text(
+            'Kết quả từ Open Food Facts (${searchVm.onlineResults.length})',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: inkText,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...searchVm.onlineResults.map((item) {
+            final product = item.product;
+            final food = product.toFood(nutrition: item.nutrition);
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => _openOnlineProductDetail(context, searchVm, item),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: cardBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      PackWidget(food: food, small: true),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (product.brand != null &&
+                                product.brand!.isNotEmpty)
+                              Text(
+                                product.brand!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: subText,
+                                ),
+                              ),
+                            Text(
+                              product.productName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: inkText,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            if (product.barcode != null &&
+                                product.barcode!.isNotEmpty)
+                              Text(
+                                product.barcode!,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: subText,
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, color: subText),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ],
+      ],
     );
   }
 
@@ -184,70 +359,72 @@ class _SearchPageState extends State<SearchPage> {
                     child: CircularProgressIndicator(color: primaryGreen),
                   )
                 : searchVm.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(32),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.search_off_rounded,
-                                size: 64,
-                                color: subText,
+                    ? SingleChildScrollView(
+                        padding: const EdgeInsets.all(32),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.search_off_rounded,
+                              size: 64,
+                              color: subText,
+                            ),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Không tìm thấy sản phẩm phù hợp',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: inkText,
                               ),
-                              const SizedBox(height: 16),
-                              const Text(
-                                'Không tìm thấy sản phẩm phù hợp',
-                                textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Thử kiểm tra lại tên, mã vạch hoặc đổi bộ lọc',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 14, color: subText),
+                            ),
+                            const SizedBox(height: 20),
+                            OutlinedButton.icon(
+                              key: const Key('search_reset_button'),
+                              icon: const Icon(Icons.refresh, color: primaryGreen),
+                              label: const Text(
+                                'Xem tất cả sản phẩm',
                                 style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: inkText,
+                                  color: primaryGreen,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Thử kiểm tra lại tên, mã vạch hoặc đổi bộ lọc',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 14, color: subText),
-                              ),
-                              const SizedBox(height: 20),
-                              OutlinedButton.icon(
-                                key: const Key('search_reset_button'),
-                                icon: const Icon(Icons.refresh, color: primaryGreen),
-                                label: const Text(
-                                  'Xem tất cả sản phẩm',
-                                  style: TextStyle(
-                                    color: primaryGreen,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: primaryGreen),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                style: OutlinedButton.styleFrom(
-                                  side: const BorderSide(color: primaryGreen),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 12,
-                                  ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
                                 ),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  searchVm.filterBy('all');
-                                  searchVm.clearSearch();
-                                  setState(() {});
-                                },
                               ),
-                            ],
-                          ),
+                              onPressed: () {
+                                _searchController.clear();
+                                searchVm.filterBy('all');
+                                searchVm.clearSearch();
+                                setState(() {});
+                              },
+                            ),
+                            _buildOnlineSearchSection(context, searchVm),
+                          ],
                         ),
                       )
                     : ListView.separated(
                         padding: const EdgeInsets.all(16),
-                        itemCount: searchVm.searchResults.length,
+                        itemCount: searchVm.searchResults.length + 1,
                         separatorBuilder: (_, __) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
+                          if (index == searchVm.searchResults.length) {
+                            return _buildOnlineSearchSection(context, searchVm);
+                          }
                           final product = searchVm.searchResults[index];
                           final food = product.toFood();
 

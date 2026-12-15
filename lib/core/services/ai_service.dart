@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../business_logic/rules/ai_note_parser.dart';
 import '../../business_logic/rules/allergy_evaluator.dart';
+import '../../data/local/db_helper.dart';
 import '../../data/models/food.dart';
 import '../../data/models/user_profile.dart';
 import '../utils/profile_labels.dart';
@@ -32,7 +33,47 @@ class AiServiceResult {
 
 class AiService {
   static const String _defaultModel = 'gemini-2.5-flash';
-  static String? userApiKey; // Secured: No hardcoded API key in repo
+  static const String _apiKeySetting = 'gemini_api_key';
+  static const String _consentSetting = 'ai_cloud_consent';
+  static String? userApiKey;
+  static bool cloudAiConsent = true;
+
+  static Future<void> loadSavedSettings({DatabaseHelper? dbHelper}) async {
+    try {
+      final db = dbHelper ?? DatabaseHelper.instance;
+      final savedKey = await db.getSetting(_apiKeySetting);
+      if (savedKey != null && savedKey.trim().isNotEmpty) {
+        userApiKey = savedKey.trim();
+      }
+      final savedConsent = await db.getSetting(_consentSetting);
+      if (savedConsent != null) {
+        cloudAiConsent = savedConsent == 'true';
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> saveUserApiKey(
+    String? apiKey, {
+    DatabaseHelper? dbHelper,
+  }) async {
+    final trimmed = apiKey?.trim();
+    userApiKey = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    try {
+      final db = dbHelper ?? DatabaseHelper.instance;
+      await db.setSetting(_apiKeySetting, userApiKey);
+    } catch (_) {}
+  }
+
+  static Future<void> saveCloudAiConsent(
+    bool consent, {
+    DatabaseHelper? dbHelper,
+  }) async {
+    cloudAiConsent = consent;
+    try {
+      final db = dbHelper ?? DatabaseHelper.instance;
+      await db.setSetting(_consentSetting, consent.toString());
+    } catch (_) {}
+  }
 
   static String get activeApiKey {
     if (userApiKey != null && userApiKey!.trim().isNotEmpty) {
@@ -227,6 +268,7 @@ Nếu ghi chú không chứa tiêu chí ăn uống/dị ứng/dinh dưỡng nào
     required Food food,
     required String question,
     UserProfile? profile,
+    bool aiConsent = true,
     http.Client? client,
     String? customApiKey,
   }) async {
@@ -235,7 +277,7 @@ Nếu ghi chú không chứa tiêu chí ăn uống/dị ứng/dinh dưỡng nào
         ? customApiKey.trim()
         : activeApiKey;
 
-    if (key.isEmpty || cleanQuestion.isEmpty) {
+    if (!aiConsent || key.isEmpty || cleanQuestion.isEmpty) {
       return AiChatReply(
         text: _buildOfflineProductAnswer(
           food: food,

@@ -412,5 +412,30 @@ void main() {
 
       await v4Db.close();
     });
+
+    test('v5 to v6 upgrade creates app_settings and supports setting persistence',
+        () async {
+      final v5Db = await openDatabase(
+        inMemoryDatabasePath,
+        version: 5,
+        singleInstance: false,
+        onCreate: (db, version) async {},
+      );
+
+      await DatabaseHelper.instance.upgradeForTest(v5Db, 5, 6);
+      final tables = await v5Db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'",
+      );
+      expect(tables.length, 1);
+
+      DatabaseHelper.setTestDatabase(v5Db);
+      await DatabaseHelper.instance.setSetting('gemini_api_key', 'test-key-123');
+      expect(
+        await DatabaseHelper.instance.getSetting('gemini_api_key'),
+        'test-key-123',
+      );
+      await DatabaseHelper.instance.setSetting('gemini_api_key', null);
+      expect(await DatabaseHelper.instance.getSetting('gemini_api_key'), isNull);
+    });
   });
 }

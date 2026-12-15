@@ -34,7 +34,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onConfigure: _onConfigure,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
@@ -133,6 +133,16 @@ class DatabaseHelper {
         );
       }
     }
+
+    if (oldVersion < 6 && newVersion >= 6) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS app_settings (
+          setting_key TEXT PRIMARY KEY,
+          setting_value TEXT,
+          updated_at TEXT NOT NULL
+        )
+      ''');
+    }
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -214,6 +224,14 @@ class DatabaseHelper {
         scanned_at TEXT NOT NULL,
         FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
         FOREIGN KEY (product_id) REFERENCES cached_product (id) ON DELETE CASCADE
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        setting_key TEXT PRIMARY KEY,
+        setting_value TEXT,
+        updated_at TEXT NOT NULL
       )
     ''');
 
@@ -317,5 +335,51 @@ class DatabaseHelper {
         'sodium': 0.12,
       }),
     });
+  }
+
+  Future<void> _ensureSettingsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        setting_key TEXT PRIMARY KEY,
+        setting_value TEXT,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<String?> getSetting(String key) async {
+    final db = await database;
+    await _ensureSettingsTable(db);
+    final rows = await db.query(
+      'app_settings',
+      columns: ['setting_value'],
+      where: 'setting_key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['setting_value'] as String?;
+  }
+
+  Future<void> setSetting(String key, String? value) async {
+    final db = await database;
+    await _ensureSettingsTable(db);
+    if (value == null) {
+      await db.delete(
+        'app_settings',
+        where: 'setting_key = ?',
+        whereArgs: [key],
+      );
+      return;
+    }
+    await db.insert(
+      'app_settings',
+      {
+        'setting_key': key,
+        'setting_value': value,
+        'updated_at': DateTime.now().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 }

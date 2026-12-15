@@ -17,10 +17,14 @@ import 'presentation/screens/profile/profile_page.dart';
 import 'presentation/screens/product/detail_page.dart';
 import 'presentation/screens/compare/compare_select_page.dart';
 
+import 'core/services/ai_service.dart';
 import 'core/services/notification_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await AiService.loadSavedSettings();
+  } catch (_) {}
   try {
     await NotificationService.instance.initialize();
   } catch (_) {}

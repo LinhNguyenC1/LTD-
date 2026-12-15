@@ -104,6 +104,30 @@ class NotificationService {
         final granted = await androidPlugin.requestNotificationsPermission();
         permissionGranted = granted ?? true;
       }
+
+      final iosPlugin = _plugin!
+          .resolvePlatformSpecificImplementation<
+              IOSFlutterLocalNotificationsPlugin>();
+      if (iosPlugin != null) {
+        final granted = await iosPlugin.requestPermissions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+        permissionGranted = granted ?? true;
+      }
+
+      final macOsPlugin = _plugin!
+          .resolvePlatformSpecificImplementation<
+              MacOSFlutterLocalNotificationsPlugin>();
+      if (macOsPlugin != null) {
+        final granted = await macOsPlugin.requestPermissions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+        permissionGranted = granted ?? true;
+      }
       isInitialized = true;
     } catch (_) {
       isInitialized = true;

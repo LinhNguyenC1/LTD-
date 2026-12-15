@@ -150,6 +150,16 @@ class ProductRepository {
     return maps.map((m) => CachedProduct.fromMap(m)).toList();
   }
 
+  Future<OffSearchResult> searchOnlineProducts(String query) async {
+    if (_offClient == null) {
+      return const OffSearchResult(
+        items: [],
+        errorMessage: 'API Open Food Facts chưa được cấu hình.',
+      );
+    }
+    return await _offClient.searchProducts(query);
+  }
+
   Future<ProductNutrition?> getNutritionByProductId(int productId) async {
     final map = await _nutritionDao.getNutritionByProductId(productId);
     if (map == null) return null;

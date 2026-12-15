@@ -18,7 +18,7 @@ Future<Database> createInMemoryTestDatabase({bool seedData = true}) async {
   setupTestDatabaseFactory();
   final db = await openDatabase(
     inMemoryDatabasePath,
-    version: 5,
+    version: 6,
     onConfigure: (db) async {
       await db.execute('PRAGMA foreign_keys = ON');
     },
@@ -101,6 +101,14 @@ Future<Database> createInMemoryTestDatabase({bool seedData = true}) async {
           scanned_at TEXT NOT NULL,
           FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
           FOREIGN KEY (product_id) REFERENCES cached_product (id) ON DELETE CASCADE
+        )
+      ''');
+
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS app_settings (
+          setting_key TEXT PRIMARY KEY,
+          setting_value TEXT,
+          updated_at TEXT NOT NULL
         )
       ''');
 

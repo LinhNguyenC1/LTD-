@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../business_logic/viewmodels/auth_viewmodel.dart';
 import '../../../business_logic/viewmodels/profile_viewmodel.dart';
+import '../../../core/services/ai_service.dart';
 import '../../../core/validators/form_validator.dart';
 import '../auth/login_page.dart';
 import 'ai_analysis_page.dart';
@@ -955,7 +956,7 @@ class _ProfilePageState extends State<ProfilePage> {
 		final noteController = TextEditingController(
 			text: 'Tôi dị ứng sữa và đậu phộng, muốn giảm đường và muối',
 		);
-		bool aiConsent = true;
+		bool aiConsent = AiService.cloudAiConsent;
 
 		final shouldProceed = await showModalBottomSheet<bool>(
 			context: context,
@@ -1078,6 +1079,8 @@ class _ProfilePageState extends State<ProfilePage> {
 		);
 
 		if(shouldProceed == true && mounted) {
+			await AiService.saveCloudAiConsent(aiConsent);
+			if (!mounted) return;
 			final result = await Navigator.push<dynamic>(
 				context,
 				MaterialPageRoute(
