@@ -29,7 +29,9 @@ class HistoryDao {
         p.nutriscore_grade,
         p.nova_group,
         p.ecoscore_grade,
+        p.allergens_tags,
         p.is_incomplete,
+        p.missing_fields,
         n.nutrition_data
       FROM scan_history h
       INNER JOIN cached_product p ON h.product_id = p.id
@@ -60,6 +62,26 @@ class HistoryDao {
     ''', [userId]);
 
     return result.map((map) => ScanHistoryItem.fromMap(map)).toList();
+  }
+
+  Future<void> updateEvaluations(
+    List<({int id, String evaluationStatus, String violationReasons})> updates,
+  ) async {
+    if (updates.isEmpty) return;
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      for (final item in updates) {
+        await txn.update(
+          'scan_history',
+          {
+            'evaluation_status': item.evaluationStatus,
+            'violation_reasons': item.violationReasons,
+          },
+          where: 'id = ?',
+          whereArgs: [item.id],
+        );
+      }
+    });
   }
 
   Future<int> deleteHistoryItem(int id) async {

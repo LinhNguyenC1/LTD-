@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:an_lanh/business_logic/viewmodels/history_viewmodel.dart';
 import 'package:an_lanh/data/local/daos/history_dao.dart';
+import 'package:an_lanh/data/models/food.dart';
 import 'package:an_lanh/data/models/scan_history_item.dart';
+import 'package:an_lanh/data/models/user_profile.dart';
 import '../helpers/test_database_helper.dart';
 
 void main() {
@@ -186,6 +188,60 @@ void main() {
       final food = viewModel.allItems.first.toFood();
       expect(food.nova, '4');
       expect(food.ecoScore, 'B');
+    });
+
+    test('reEvaluateForProfile updates persisted verdicts when profile allergens and targets change',
+        () async {
+      await viewModel.loadHistory();
+      expect(viewModel.allItems.first.evaluationResult, Result.bad);
+
+      // 1. Remove milk allergy while keeping sugar <= 10g -> should downgrade to WARNING
+      await viewModel.reEvaluateForProfile(
+        UserProfile(
+          id: 1,
+          isGuest: true,
+          name: 'Linh',
+          allergens: const ['peanut'],
+          nutritionTargets: const {'sugars': 10.0},
+          updatedAt: '2026-12-16',
+        ),
+      );
+      expect(viewModel.allItems.first.evaluationStatus, 'WARNING');
+      expect(viewModel.allItems.first.evaluationResult, Result.warn);
+
+      // 2. Relax sugar limit (25g) and keep no milk -> becomes SAFE
+      await viewModel.reEvaluateForProfile(
+        UserProfile(
+          id: 1,
+          isGuest: true,
+          name: 'Linh',
+          allergens: const [],
+          nutritionTargets: const {'sugars': 25.0},
+          updatedAt: '2026-12-16',
+        ),
+      );
+      expect(viewModel.allItems.first.evaluationStatus, 'SAFE');
+      expect(viewModel.allItems.first.evaluationResult, Result.good);
+
+      // Reload from SQLite to confirm persistence
+      final freshVm = HistoryViewModel(historyDao: historyDao);
+      addTearDown(freshVm.dispose);
+      await freshVm.loadHistory();
+      expect(freshVm.allItems.first.evaluationStatus, 'SAFE');
+
+      // 3. Re-add milk allergy -> flips back to VIOLATION
+      await viewModel.reEvaluateForProfile(
+        UserProfile(
+          id: 1,
+          isGuest: true,
+          name: 'Linh',
+          allergens: const ['milk'],
+          nutritionTargets: const {},
+          updatedAt: '2026-12-16',
+        ),
+      );
+      expect(viewModel.allItems.first.evaluationStatus, 'VIOLATION');
+      expect(viewModel.allItems.first.evaluationResult, Result.bad);
     });
   });
 }

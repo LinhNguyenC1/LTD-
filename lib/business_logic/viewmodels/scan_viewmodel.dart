@@ -11,8 +11,7 @@ import '../../data/models/product_nutrition.dart';
 import '../../data/models/scan_history_item.dart';
 import '../../data/repositories/product_repository.dart';
 import '../../data/repositories/profile_repository.dart';
-import '../rules/allergy_evaluator.dart';
-import '../rules/nutrition_evaluator.dart';
+import '../rules/product_evaluator.dart';
 
 enum ScanStatus {
   idle,
@@ -96,42 +95,25 @@ class ScanViewModel extends ChangeNotifier {
     int? activeUserId,
   }) async {
     final profile = await _profileRepository.fetchUserProfile(activeUserId);
-    final userAllergens = profile?.allergens ?? [];
-    final userTargets = profile?.nutritionTargets ?? {};
-
-    _allergenViolations = AllergyEvaluator.evaluate(
-      userAllergens: userAllergens,
+    final eval = ProductEvaluator.evaluate(
+      userAllergens: profile?.allergens ?? const [],
+      userTargets: profile?.nutritionTargets ?? const {},
       ingredientsText: product.ingredientsText,
       allergensTags: product.allergensTags,
+      nutritionData: nutrition?.nutritionData,
+      isIncomplete: product.isIncomplete,
+      missingFields: product.missingFields,
     );
 
-    if (nutrition != null) {
-      _nutritionViolations = NutritionEvaluator.evaluate(
-        targets: userTargets,
-        actualData: nutrition.nutritionData,
-      );
-    } else {
-      _nutritionViolations = [];
-    }
+    _allergenViolations = eval.allergenViolations;
+    _nutritionViolations = eval.nutritionViolations;
 
     final bool hasAllergenViolation = _allergenViolations.isNotEmpty;
     final bool hasNutritionViolation = _nutritionViolations.isNotEmpty;
     final bool hasInsufficientData =
         !hasAllergenViolation && !hasNutritionViolation && product.isIncomplete;
-    final String evaluationStatus = hasAllergenViolation
-        ? 'VIOLATION'
-        : (hasNutritionViolation
-            ? 'WARNING'
-            : (hasInsufficientData ? 'INSUFFICIENT_DATA' : 'SAFE'));
-    final String violationReasons = hasAllergenViolation
-        ? 'Chứa chất dị ứng: ${_allergenViolations.join(', ')}'
-        : (hasNutritionViolation
-            ? _nutritionViolations.join('; ')
-            : (hasInsufficientData
-                ? (product.missingFields.isNotEmpty
-                    ? 'Thiếu dữ liệu (${product.missingFields.join(', ')}) nên chưa thể kết luận.'
-                    : 'Thiếu dữ liệu thành phần hoặc dinh dưỡng nên chưa thể kết luận.')
-                : 'Đủ dữ liệu, không ghi nhận vi phạm tiêu chí trong hồ sơ.'));
+    final String evaluationStatus = eval.evaluationStatus;
+    final String violationReasons = eval.violationReasons;
 
     if (product.id != null) {
       try {

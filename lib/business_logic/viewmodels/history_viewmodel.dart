@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import '../../data/local/daos/history_dao.dart';
 import '../../data/models/food.dart';
 import '../../data/models/scan_history_item.dart';
+import '../../data/models/user_profile.dart';
+import '../rules/product_evaluator.dart';
 
 class HistoryDateGroup {
   final String title;
@@ -80,6 +82,62 @@ class HistoryViewModel extends ChangeNotifier {
 
   Future<void> syncForUser(int? userId) async {
     await loadHistory(userId: userId, updateActiveUser: true);
+  }
+
+  Future<void> reEvaluateForProfile(
+    UserProfile? profile, {
+    int? userId,
+  }) async {
+    final targetUserId = userId ?? _activeUserId;
+    if (userId != null) {
+      _activeUserId = userId;
+    }
+
+    try {
+      final currentItems = await _historyDao.getHistoryForUser(targetUserId);
+      if (currentItems.isEmpty) {
+        _items = [];
+        _safeNotify();
+        return;
+      }
+
+      final allergens = profile?.allergens ?? const <String>[];
+      final targets = profile?.nutritionTargets ?? const <String, double>{};
+      final List<({int id, String evaluationStatus, String violationReasons})>
+          updates = [];
+
+      for (final item in currentItems) {
+        final itemId = item.id;
+        if (itemId == null) continue;
+        final eval = ProductEvaluator.evaluate(
+          userAllergens: allergens,
+          userTargets: targets,
+          ingredientsText: item.ingredientsText,
+          allergensTags: item.allergensTags,
+          nutritionData: item.nutritionData,
+          isIncomplete: item.isIncomplete,
+          missingFields: item.missingFields,
+        );
+        if (eval.evaluationStatus != item.evaluationStatus ||
+            eval.violationReasons != (item.violationReasons ?? '')) {
+          updates.add((
+            id: itemId,
+            evaluationStatus: eval.evaluationStatus,
+            violationReasons: eval.violationReasons,
+          ));
+        }
+      }
+
+      if (updates.isNotEmpty) {
+        await _historyDao.updateEvaluations(updates);
+      }
+      _items = await _historyDao.getHistoryForUser(targetUserId);
+      _errorMessage = null;
+    } catch (e) {
+      _errorMessage = 'Lỗi khi cập nhật lại lịch sử đánh giá: $e';
+    } finally {
+      _safeNotify();
+    }
   }
 
   void setFilter(String filter) {

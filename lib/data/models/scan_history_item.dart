@@ -18,7 +18,9 @@ class ScanHistoryItem {
   final String? nutriscoreGrade;
   final String? novaGroup;
   final String? ecoscoreGrade;
+  final List<String> allergensTags;
   final bool isIncomplete;
+  final List<String> missingFields;
   final Map<String, dynamic>? nutritionData;
 
   ScanHistoryItem({
@@ -37,7 +39,9 @@ class ScanHistoryItem {
     this.nutriscoreGrade,
     this.novaGroup,
     this.ecoscoreGrade,
+    this.allergensTags = const [],
     this.isIncomplete = false,
+    this.missingFields = const [],
     this.nutritionData,
   });
 
@@ -181,6 +185,33 @@ class ScanHistoryItem {
     };
   }
 
+  static List<String> _parseStringList(dynamic raw) {
+    if (raw is List) {
+      return raw
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      final clean = raw.trim();
+      try {
+        final decoded = jsonDecode(clean);
+        if (decoded is List) {
+          return decoded
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
+        }
+      } catch (_) {}
+      return clean
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
+    return const [];
+  }
+
   factory ScanHistoryItem.fromMap(Map<String, dynamic> map) {
     Map<String, dynamic>? parsedNutrition;
     final rawNutrition = map['nutrition_data'];
@@ -213,7 +244,9 @@ class ScanHistoryItem {
       nutriscoreGrade: map['nutriscore_grade'] as String?,
       novaGroup: (rawNova != null && rawNova.isNotEmpty) ? rawNova : null,
       ecoscoreGrade: map['ecoscore_grade'] as String?,
+      allergensTags: _parseStringList(map['allergens_tags']),
       isIncomplete: (map['is_incomplete'] as int? ?? 0) == 1,
+      missingFields: _parseStringList(map['missing_fields']),
       nutritionData: parsedNutrition,
     );
   }

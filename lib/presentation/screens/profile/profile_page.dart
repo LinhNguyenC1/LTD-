@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../business_logic/viewmodels/auth_viewmodel.dart';
+import '../../../business_logic/viewmodels/history_viewmodel.dart';
 import '../../../business_logic/viewmodels/profile_viewmodel.dart';
 import '../../../core/services/ai_service.dart';
 import '../../../core/utils/profile_labels.dart';
@@ -272,11 +273,23 @@ class _ProfilePageState extends State<ProfilePage> {
 			}
 		}
 		final vm = context.read<ProfileViewModel>();
+		HistoryViewModel? historyVm;
+		try {
+			historyVm = context.read<HistoryViewModel?>();
+		} catch (_) {
+			historyVm = null;
+		}
 		final success = await vm.saveProfile(
 			name: _nameController.text.trim(),
 			allergens: _selectedAllergens.toList(),
 			nutritionTargets: targets,
 		);
+		if(success) {
+			await historyVm?.reEvaluateForProfile(
+				vm.profile,
+				userId: vm.activeUserId,
+			);
+		}
 		if(!mounted) return;
 		ScaffoldMessenger.of(context).showSnackBar(
 			SnackBar(
@@ -313,7 +326,19 @@ class _ProfilePageState extends State<ProfilePage> {
 		);
 		if(confirmed!=true || !mounted) return;
 		final vm = context.read<ProfileViewModel>();
+		HistoryViewModel? historyVm;
+		try {
+			historyVm = context.read<HistoryViewModel?>();
+		} catch (_) {
+			historyVm = null;
+		}
 		final success = await vm.deleteProfile();
+		if(success) {
+			await historyVm?.reEvaluateForProfile(
+				null,
+				userId: vm.activeUserId,
+			);
+		}
 		if(success && mounted) {
 			setState(() {
 				_nameController.clear();

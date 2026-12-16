@@ -224,7 +224,7 @@ class _HistoryPageState extends State<HistoryPage> {
                       SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Các kết luận gắn với hồ sơ khi đánh giá. Khi đổi tiêu chí, mở lại sản phẩm để xem đánh giá theo hồ sơ hiện tại.',
+                          'Lịch sử được lưu trên thiết bị và tự động đánh giá lại mỗi khi bạn lưu thay đổi hồ sơ.',
                           style: TextStyle(
                             fontSize: 11,
                             color: subText,

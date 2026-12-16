@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:an_lanh/business_logic/viewmodels/auth_viewmodel.dart';
+import 'package:an_lanh/business_logic/viewmodels/history_viewmodel.dart';
 import 'package:an_lanh/business_logic/viewmodels/profile_viewmodel.dart';
 import 'package:an_lanh/core/services/notification_service.dart';
 import 'package:an_lanh/data/models/user.dart';
@@ -13,6 +14,9 @@ import 'package:an_lanh/presentation/screens/profile/profile_page.dart';
 
 class MockProfileRepository extends Mock implements ProfileRepository {}
 class MockAuthRepository extends Mock implements AuthRepository {}
+class MockHistoryViewModel extends Mock
+    with ChangeNotifier
+    implements HistoryViewModel {}
 
 void main() {
   late MockProfileRepository mockProfileRepo;
@@ -543,6 +547,61 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('profile_login_button')), findsOneWidget);
+    });
+
+    testWidgets('saving profile automatically triggers HistoryViewModel re-evaluation',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final mockHistoryVm = MockHistoryViewModel();
+      final savedProfile = UserProfile(
+        id: 1,
+        isGuest: true,
+        name: 'Linh',
+        allergens: const [],
+        nutritionTargets: const {},
+        updatedAt: '2026-12-16',
+      );
+      when(() => mockProfileRepo.saveUserProfile(
+        userId: any(named: 'userId'),
+        name: any(named: 'name'),
+        allergens: any(named: 'allergens'),
+        nutritionTargets: any(named: 'nutritionTargets'),
+      )).thenAnswer((_) async {});
+      when(() => mockProfileRepo.fetchUserProfile(any()))
+          .thenAnswer((_) async => savedProfile);
+      when(() => mockHistoryVm.reEvaluateForProfile(
+        any(),
+        userId: any(named: 'userId'),
+      )).thenAnswer((_) async {});
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthViewModel>.value(value: authViewModel),
+            ChangeNotifierProvider<ProfileViewModel>.value(value: profileViewModel),
+            ChangeNotifierProvider<HistoryViewModel>.value(value: mockHistoryVm),
+          ],
+          child: const MaterialApp(home: ProfilePage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const Key('profile_name_field')), 'Linh');
+      final saveBtn = find.byKey(const Key('profile_save_button'));
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      verify(() => mockHistoryVm.reEvaluateForProfile(
+        savedProfile,
+        userId: null,
+      )).called(1);
     });
   });
 }
